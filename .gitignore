@@ -1,0 +1,19 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Tooling caches
+.venv/
+.pytest_cache/
+.ruff_cache/
+.langgraph_api/
+
+# Audit database and SQLite side files
+data/audit.db*

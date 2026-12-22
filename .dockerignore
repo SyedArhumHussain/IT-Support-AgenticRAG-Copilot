@@ -1,0 +1,24 @@
+# Secrets: never send to the Docker build context
+.env
+.env.*
+!.env.example
+
+# Local environments, caches and VCS
+.venv/
+.git/
+__pycache__/
+*.py[oc]
+.pytest_cache/
+.ruff_cache/
+.langgraph_api/
+dist/
+build/
+*.egg-info
+
+# Runtime data
+data/audit.db*
+
+# Not needed in the image
+tests/
+.claude/
+CLAUDE.md

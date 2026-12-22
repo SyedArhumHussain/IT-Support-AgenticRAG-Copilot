@@ -1,0 +1,92 @@
+"""SQLite decision log. Audit failures are logged and never break a chat response."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from it_copilot.core import config
+from it_copilot.core.logging import get_logger
+
+log = get_logger(__name__)
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS decisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    source_used TEXT NOT NULL,
+    trace TEXT NOT NULL,
+    latency_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_decisions_created_at ON decisions (created_at);
+"""
+
+
+class AuditLog:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
+            yield connection
+
+    def initialize(self, retention_days: int) -> int:
+        """Create the table and delete rows older than the retention period."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).isoformat()
+        with self._connect() as connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.executescript(_SCHEMA)
+            deleted = connection.execute(
+                "DELETE FROM decisions WHERE created_at < ?", (cutoff,)
+            ).rowcount
+        return deleted
+
+    def record(
+        self,
+        *,
+        request_id: str,
+        question: str,
+        source_used: str,
+        trace: list[str],
+        latency_ms: int,
+    ) -> None:
+        try:
+            with self._connect() as connection:
+                connection.execute(
+                    "INSERT INTO decisions "
+                    "(created_at, request_id, question, source_used, trace, latency_ms) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        datetime.now(UTC).isoformat(),
+                        request_id,
+                        question,
+                        source_used,
+                        json.dumps(trace),
+                        latency_ms,
+                    ),
+                )
+        except Exception:
+            log.exception("Audit write failed for request %s", request_id)
+
+    def recent(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                "SELECT * FROM decisions ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+
+@lru_cache(maxsize=1)
+def get_audit_log() -> AuditLog:
+    return AuditLog(config.AUDIT_DB_PATH)

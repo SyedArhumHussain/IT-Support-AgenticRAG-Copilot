@@ -1,0 +1,9 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "python_version": "3.11",
+  "dependencies": ["."],
+  "graphs": {
+    "it_copilot": "./src/it_copilot/rag/graph.py:graph"
+  },
+  "env": ".env"
+}

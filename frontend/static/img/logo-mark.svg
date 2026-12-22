@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Loriva AI">
+  <defs>
+    <linearGradient id="loriva-bg" x1="3" y1="1" x2="29" y2="31" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c3f2d9"/>
+      <stop offset="0.5" stop-color="#4fbf8f"/>
+      <stop offset="1" stop-color="#11735a"/>
+    </linearGradient>
+    <linearGradient id="loriva-mark" x1="16" y1="7" x2="16" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e3f7ec"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7.5" fill="url(#loriva-bg)"/>
+  <path d="M7.6 10.2h3.7L16 20.6l4.7-10.4h3.7L18.3 23.4a2.5 2.5 0 0 1-4.6 0z" fill="url(#loriva-mark)" fill-opacity="0.95"/>
+  <path d="M16 6.8c-1.9 1.7-2.2 4.3 0 6.7 2.2-2.4 1.9-5 0-6.7z" fill="#ffffff" fill-opacity="0.9"/>
+</svg>
