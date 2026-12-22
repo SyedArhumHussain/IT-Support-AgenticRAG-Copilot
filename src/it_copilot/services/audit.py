@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS decisions (
     latency_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_decisions_created_at ON decisions (created_at);
+CREATE TABLE IF NOT EXISTS tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL,
+    issue TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open'
+);
 """
 
 
@@ -77,6 +86,18 @@ class AuditLog:
                 )
         except Exception:
             log.exception("Audit write failed for request %s", request_id)
+
+    def create_ticket(self, *, request_id: str, first_name: str, last_name: str, issue: str) -> int:
+        """Store a support ticket and return its number. Failures propagate: a ticket must not
+        be reported as received unless it was saved. Tickets are never purged by retention."""
+        with self._connect() as connection:
+            connection.executescript(_SCHEMA)
+            cursor = connection.execute(
+                "INSERT INTO tickets (created_at, request_id, first_name, last_name, issue) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (datetime.now(UTC).isoformat(), request_id, first_name, last_name, issue),
+            )
+            return int(cursor.lastrowid)
 
     def recent(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as connection:

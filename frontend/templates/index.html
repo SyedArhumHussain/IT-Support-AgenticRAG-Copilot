@@ -7,9 +7,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Loriva AI answers NovaRetail IT questions from the company knowledge base, with sources.">
+  <meta name="description" content="Loriva Assist answers NovaRetail IT questions from the company knowledge base, with sources.">
   <meta name="theme-color" content="#173d35">
-  <title>Loriva AI · {{ app_title }}</title>
+  <title>Loriva Assist · {{ app_title }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/logo-mark.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
   <script src="{{ url_for('static', path='js/app.js') }}" defer></script>
@@ -21,9 +21,9 @@
     <!-- ============================================================ Sidebar -->
     <aside class="sidebar" aria-label="Main navigation">
       <div class="sidebar-top">
-        <a class="brand" href="#chat" aria-label="Loriva AI home">
+        <a class="brand" href="#chat" aria-label="Loriva Assist home">
           <img class="brand-logo" src="{{ url_for('static', path='img/logo-mark.svg') }}" alt="" width="30" height="30">
-          <span class="brand-name">Loriva AI</span>
+          <span class="brand-name">Loriva Assist</span>
         </a>
         <button type="button" id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-controls="sidebar-nav">
           {{ icon("menu") }}<span class="visually-hidden">Menu</span>
@@ -36,6 +36,7 @@
           <li><a class="nav-item is-active" href="#chat" aria-current="page">{{ icon("chat") }}<span>Ask IT</span></a></li>
           <li><a class="nav-item" href="#trace">{{ icon("route") }}<span>Decision trace</span></a></li>
           <li><a class="nav-item" href="#how">{{ icon("info") }}<span>How answers work</span></a></li>
+          <li><button type="button" class="nav-item js-open-ticket">{{ icon("ticket") }}<span>Support Ticket</span></button></li>
         </ul>
 
         <p class="nav-section">Knowledge base</p>
@@ -58,7 +59,7 @@
       <header class="page-header">
         <div>
           <h1 class="page-title">IT Support Copilot</h1>
-          <p class="page-subtitle">NovaRetail · IT Service Desk</p>
+          <p class="page-subtitle">Loriva Assist · IT Service Desk</p>
         </div>
         <div class="page-actions">
           <span id="status-pill" class="status-pill" role="status">
@@ -213,6 +214,42 @@
       <div class="dialog-actions">
         <button type="button" class="button button-ghost js-close-upload">Close</button>
         <button type="submit" id="upload-submit" class="button button-primary">{{ icon("upload") }}<span>Upload</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============================================================ Ticket dialog -->
+  <dialog id="ticket-dialog" class="dialog" aria-labelledby="ticket-title">
+    <form id="ticket-form" class="dialog-body" novalidate>
+      <header class="dialog-header">
+        <span class="chip chip-lg">{{ icon("ticket") }}</span>
+        <div>
+          <h2 id="ticket-title" class="dialog-title">Raise a support ticket</h2>
+          <p class="dialog-text">Tell us who you are and what went wrong. The IT Service Desk will follow up. Please don't include passwords or MFA codes.</p>
+        </div>
+        <button type="button" class="icon-button js-close-ticket" aria-label="Close">{{ icon("x") }}</button>
+      </header>
+
+      <div class="field-row">
+        <div>
+          <label for="ticket-first" class="field-label">First name</label>
+          <input id="ticket-first" name="first_name" type="text" class="field" maxlength="60" autocomplete="given-name" required>
+        </div>
+        <div>
+          <label for="ticket-last" class="field-label">Last name</label>
+          <input id="ticket-last" name="last_name" type="text" class="field" maxlength="60" autocomplete="family-name" required>
+        </div>
+      </div>
+
+      <label for="ticket-issue" class="field-label">Issue</label>
+      <textarea id="ticket-issue" name="issue" class="field field-area" rows="5" maxlength="2000" required
+                placeholder="Describe the problem: what you were doing and what happened."></textarea>
+
+      <p id="ticket-status" class="alert" role="status" hidden></p>
+
+      <div class="dialog-actions">
+        <button type="button" class="button button-ghost js-close-ticket">Close</button>
+        <button type="submit" id="ticket-submit" class="button button-primary">{{ icon("send") }}<span>Submit ticket</span></button>
       </div>
     </form>
   </dialog>

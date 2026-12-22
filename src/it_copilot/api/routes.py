@@ -72,6 +72,20 @@ class ChatResponse(BaseModel):
     final_query: str
 
 
+_Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class TicketRequest(BaseModel):
+    first_name: _Name
+    last_name: _Name
+    issue: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=2000)]
+
+
+class TicketResponse(BaseModel):
+    request_id: str
+    ticket_id: int
+
+
 class IngestResponse(BaseModel):
     request_id: str
     doc_id: str
@@ -215,6 +229,23 @@ def chat(
         citations=[CitationOut(**citation) for citation in result.get("citations") or []],
         final_query=result.get("current_query") or payload.question,
     )
+
+
+@router.post("/api/tickets", response_model=TicketResponse)
+def create_ticket(
+    payload: TicketRequest,
+    request: Request,
+    _: None = Depends(enforce_chat_rate_limit),
+) -> TicketResponse:
+    request_id: str = request.state.request_id
+    ticket_id = audit.get_audit_log().create_ticket(
+        request_id=request_id,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        issue=payload.issue,
+    )
+    log.info("ticket %d created (request %s)", ticket_id, request_id)  # no personal data logged
+    return TicketResponse(request_id=request_id, ticket_id=ticket_id)
 
 
 @router.post("/api/ingest", response_model=IngestResponse)

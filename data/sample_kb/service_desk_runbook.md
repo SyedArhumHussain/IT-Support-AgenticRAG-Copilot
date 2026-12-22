@@ -1,4 +1,4 @@
-# NovaRetail IT Service Desk Runbook
+# Loriva Assist IT Service Desk Runbook
 
 Version 2.4 · Owner: IT Service Desk Lead · For Service Desk agents and for employees who want to try common fixes before raising a ticket.
 
@@ -24,9 +24,9 @@ If the laptop is still slow after these steps, raise a P3 ticket and include the
 
 ## VPN Errors
 
-"Gateway not responding" or "Unable to connect to portal": check that your internet connection works without the VPN, then confirm the portal address is vpn.novaretail.example. Hotel and airport networks sometimes block VPN traffic; try a mobile hotspot instead.
+"Gateway not responding" or "Unable to connect to portal": check that your internet connection works without the VPN, then confirm the portal address is vpn.lorivaassist.example. Hotel and airport networks sometimes block VPN traffic; try a mobile hotspot instead.
 
-"Authentication failed": your password may have expired or your account may be locked. Sign in at https://password.novaretail.example to check. If you recently changed your password, restart the laptop while connected to the internet so the new password syncs.
+"Authentication failed": your password may have expired or your account may be locked. Sign in at https://password.lorivaassist.example to check. If you recently changed your password, restart the laptop while connected to the internet so the new password syncs.
 
 "MFA timeout": the Authenticator prompt was not approved within 60 seconds. Open the Authenticator app before connecting so the notification arrives quickly, and check that your phone has a network connection.
 
@@ -36,17 +36,17 @@ If the client connects but internal sites do not load, disconnect and reconnect,
 
 ## Printers
 
-Head-office printers use NovaRetail Secure Print. Send your job to the "Nova-SecurePrint" queue, then tap your staff ID card on any printer to release it. Jobs that are not released are deleted after 24 hours.
+Head-office printers use Loriva Assist Secure Print. Send your job to the "Loriva-SecurePrint" queue, then tap your staff ID card on any printer to release it. Jobs that are not released are deleted after 24 hours.
 
-If the Nova-SecurePrint queue is missing, open the Company Portal and install the "Secure Print Client" package, then restart. If your card is not recognised, the card may need to be registered: tap it on the printer and follow the on-screen enrolment using your NovaRetail username.
+If the Loriva-SecurePrint queue is missing, open the Company Portal and install the "Secure Print Client" package, then restart. If your card is not recognised, the card may need to be registered: tap it on the printer and follow the on-screen enrolment using your Loriva Assist username.
 
-For paper jams, follow the diagram on the printer's screen and never use tools to remove paper. Toner and paper are replaced by Facilities, not IT; report low supplies to facilities@novaretail.example.
+For paper jams, follow the diagram on the printer's screen and never use tools to remove paper. Toner and paper are replaced by Facilities, not IT; report low supplies to facilities@lorivaassist.example.
 
 Store receipt printers are part of the point-of-sale system. If a store receipt printer fails, restart the POS terminal first. If several tills cannot print, raise a P2 ticket, because it affects trading.
 
 ## Account Lockouts
 
-Accounts lock for 30 minutes after 8 failed sign-in attempts within 15 minutes. Wait 30 minutes or reset your password at https://password.novaretail.example using your registered MFA method.
+Accounts lock for 30 minutes after 8 failed sign-in attempts within 15 minutes. Wait 30 minutes or reset your password at https://password.lorivaassist.example using your registered MFA method.
 
 Repeated lockouts are usually caused by an old password saved on another device, such as a phone mail app, a mapped drive or a saved Wi-Fi profile. Update or remove the saved password on every device after a password change.
 

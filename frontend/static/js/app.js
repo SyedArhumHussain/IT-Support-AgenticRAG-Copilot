@@ -1,4 +1,4 @@
-// Loriva AI · NovaRetail IT Support Copilot UI.
+// Loriva Assist · NovaRetail IT Support Copilot UI.
 // All dynamic text is inserted with textContent; innerHTML is never used.
 "use strict";
 
@@ -233,7 +233,7 @@
   function assistantShell() {
     const bubble = el("div", "message-assistant");
     const meta = el("div", "message-meta");
-    meta.append(chip("sparkle"), el("span", "message-author", "Loriva AI"));
+    meta.append(chip("sparkle"), el("span", "message-author", "Loriva Assist"));
     bubble.append(meta);
     return { bubble, meta };
   }
@@ -546,6 +546,72 @@
     });
 
     xhr.send(data);
+  });
+
+  // ------------------------------------------------------------ support ticket
+
+  const ticketDialog = $("ticket-dialog");
+  const ticketForm = $("ticket-form");
+  const ticketFirst = $("ticket-first");
+  const ticketLast = $("ticket-last");
+  const ticketIssue = $("ticket-issue");
+  const ticketStatus = $("ticket-status");
+  const ticketSubmit = $("ticket-submit");
+
+  function setTicketStatus(message, kind) {
+    ticketStatus.textContent = message;
+    ticketStatus.className = "alert" + (kind ? " alert-" + kind : "");
+    ticketStatus.hidden = false;
+  }
+
+  for (const button of document.querySelectorAll(".js-open-ticket")) {
+    button.addEventListener("click", () => {
+      setNavOpen(false);
+      ticketStatus.hidden = true;
+      ticketDialog.showModal();
+      ticketFirst.focus();
+    });
+  }
+  for (const button of document.querySelectorAll(".js-close-ticket")) {
+    button.addEventListener("click", () => ticketDialog.close());
+  }
+
+  ticketForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = {
+      first_name: ticketFirst.value.trim(),
+      last_name: ticketLast.value.trim(),
+      issue: ticketIssue.value.trim(),
+    };
+    if (!payload.first_name) { setTicketStatus("Enter your first name.", "error"); ticketFirst.focus(); return; }
+    if (!payload.last_name) { setTicketStatus("Enter your last name.", "error"); ticketLast.focus(); return; }
+    if (payload.issue.length < 10) {
+      setTicketStatus("Describe the issue in at least 10 characters.", "error");
+      ticketIssue.focus();
+      return;
+    }
+    ticketSubmit.disabled = true;
+    setTicketStatus("Submitting…", "");
+    try {
+      const response = await fetch("/api/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      let body = {};
+      try { body = await response.json(); } catch (_) { /* non-JSON error body */ }
+      if (response.ok) {
+        ticketForm.reset();
+        ticketDialog.close();
+        toast("Ticket submitted", "Your ticket number is #" + body.ticket_id + ".", "success");
+      } else {
+        setTicketStatus(typeof body.message === "string" ? body.message : "Could not submit the ticket (HTTP " + response.status + ").", "error");
+      }
+    } catch (_) {
+      setTicketStatus("Could not reach the server. Please try again.", "error");
+    } finally {
+      ticketSubmit.disabled = false;
+    }
   });
 
   // ------------------------------------------------------------ start

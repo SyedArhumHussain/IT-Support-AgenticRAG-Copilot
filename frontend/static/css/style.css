@@ -1,4 +1,4 @@
-/* Loriva AI · NovaRetail IT Support Copilot
+/* Loriva Assist · NovaRetail IT Support Copilot
    Light workspace with a deep-green sidebar. No external assets. */
 
 /* ================================================================ tokens */
@@ -796,3 +796,8 @@ button { font: inherit; color: inherit; }
   .stats { grid-template-columns: 1fr; }
   .page-actions .button span { display: none; }
 }
+
+/* ================================================================ support ticket */
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.field-area { min-height: 110px; resize: vertical; line-height: 1.5; }
+@media (max-width: 520px) { .field-row { grid-template-columns: 1fr; gap: 0; } }

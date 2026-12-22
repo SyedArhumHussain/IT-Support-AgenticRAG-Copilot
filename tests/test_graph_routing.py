@@ -457,6 +457,45 @@ def test_chat_is_audited(client: TestClient) -> None:
     assert rows[0]["latency_ms"] >= 0
 
 
+def test_ticket_created_and_stored(client: TestClient) -> None:
+    payload = {"first_name": " Sara ", "last_name": "Khan", "issue": "My laptop will not boot."}
+    response = client.post("/api/tickets", json=payload)
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"request_id", "ticket_id"} and body["ticket_id"] >= 1
+    import sqlite3
+
+    with sqlite3.connect(config.AUDIT_DB_PATH) as connection:
+        row = connection.execute(
+            "SELECT first_name, last_name, issue, status FROM tickets"
+        ).fetchone()
+    assert row == ("Sara", "Khan", "My laptop will not boot.", "open")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"first_name": "", "last_name": "K", "issue": "long enough issue"},
+        {"first_name": "S", "last_name": " ", "issue": "long enough issue"},
+        {"first_name": "S", "last_name": "K", "issue": "short"},
+        {"first_name": "S", "last_name": "K", "issue": "x" * 2001},
+        {"first_name": "S" * 61, "last_name": "K", "issue": "long enough issue"},
+        {"first_name": "S"},
+    ],
+)
+def test_ticket_validation(client: TestClient, payload: dict[str, Any]) -> None:
+    assert_error(client.post("/api/tickets", json=payload), 422, "validation_error")
+
+
+def test_ticket_save_failure_is_not_reported_as_success(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = audit.AuditLog(config.AUDIT_DB_PATH.parent / "missing-dir" / "x" / "audit.db")
+    monkeypatch.setattr(audit, "get_audit_log", lambda: broken)
+    payload = {"first_name": "S", "last_name": "K", "issue": "long enough issue"}
+    assert_error(client.post("/api/tickets", json=payload), 500, "internal_error")
+
+
 def test_audit_failure_does_not_break_chat(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
