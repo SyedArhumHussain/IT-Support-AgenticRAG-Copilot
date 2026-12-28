@@ -142,7 +142,7 @@ button { font: inherit; color: inherit; }
   text-decoration: none;
 }
 .brand:hover { color: #fff; }
-.brand-logo { width: 30px; height: 30px; border-radius: 7px; }
+.brand-logo { width: 34px; height: 34px; }
 .brand-name { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 
 .nav-toggle {
@@ -435,16 +435,7 @@ button { font: inherit; color: inherit; }
   padding: 1.5rem 0;
   text-align: center;
 }
-.empty-icon {
-  display: grid;
-  place-items: center;
-  width: 44px; height: 44px;
-  margin-bottom: .75rem;
-  border-radius: 12px;
-  background: var(--green-50);
-  color: var(--green-700);
-}
-.empty-icon .icon { width: 22px; height: 22px; }
+.empty-logo { width: 60px; height: 60px; margin-bottom: .75rem; }
 .empty-title { font-size: 16px; font-weight: 650; }
 .empty-text { margin: .2rem 0 .9rem; color: var(--muted); }
 

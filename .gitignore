@@ -19,3 +19,6 @@ wheels/
 data/audit.db*
 .neon
 node_modules/
+.env
+.venv/
+__pycache__/

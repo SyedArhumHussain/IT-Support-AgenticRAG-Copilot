@@ -10,7 +10,7 @@
   <meta name="description" content="Loriva Assist answers NovaRetail IT questions from the company knowledge base, with sources.">
   <meta name="theme-color" content="#173d35">
   <title>Loriva Assist · {{ app_title }}</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/logo-mark.svg') }}">
+  <link rel="icon" type="image/png" href="{{ url_for('static', path='img/logo.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
   <script src="{{ url_for('static', path='js/app.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/operations.js') }}" defer></script>
@@ -23,7 +23,7 @@
     <aside class="sidebar" aria-label="Main navigation">
       <div class="sidebar-top">
         <a class="brand" href="#chat" aria-label="Loriva Assist home">
-          <img class="brand-logo" src="{{ url_for('static', path='img/logo-mark.svg') }}" alt="" width="30" height="30">
+          <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="" width="34" height="34">
           <span class="brand-name">Loriva Assist</span>
         </a>
         <button type="button" id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-controls="sidebar-nav">
@@ -35,8 +35,6 @@
         <p class="nav-section">IT Copilot</p>
         <ul class="nav-list">
           <li><a class="nav-item is-active" href="#chat" aria-current="page">{{ icon("chat") }}<span>Ask IT</span></a></li>
-          <li><a class="nav-item" href="#trace">{{ icon("route") }}<span>Decision trace</span></a></li>
-          <li><a class="nav-item" href="#how">{{ icon("info") }}<span>How answers work</span></a></li>
           <li><button type="button" class="nav-item js-open-ticket">{{ icon("ticket") }}<span>Support Ticket</span></button></li>
           <li id="nav-my-tickets" hidden><button type="button" class="nav-item js-open-my-tickets">{{ icon("list") }}<span>My tickets</span></button></li>
         </ul>
@@ -131,7 +129,7 @@
 
           <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions">
             <div id="empty-state" class="empty-state">
-              <span class="empty-icon">{{ icon("sparkle") }}</span>
+              <img class="empty-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="" width="60" height="60">
               <p class="empty-title">How can IT help today?</p>
               <p class="empty-text">Try one of these common questions:</p>
               <div class="examples" role="list">
