@@ -176,6 +176,11 @@
     }
   }
 
+  // Generated answers without a valid citation carry a server warning.
+  function warningText(data) {
+    return typeof data.warning === "string" ? data.warning.trim() : "";
+  }
+
   function setBadge(badge, source) {
     const info = sourceInfo(source);
     badge.className = "badge badge-" + (info ? source : "none");
@@ -195,11 +200,15 @@
       list.append(item);
     });
 
+    const unverified = Boolean(warningText(data));
     const sourceChip = $("source-chip");
-    sourceChip.className = "chip chip-lg" + (info && info.chip ? " " + info.chip : "");
-    sourceChip.replaceChildren(icon(info ? info.icon : "route"));
-    $("source-title").textContent = info ? info.title : "Answer received";
-    $("source-sub").textContent = info ? info.sub : "";
+    const chipClass = unverified ? "chip-amber" : info && info.chip;
+    sourceChip.className = "chip chip-lg" + (chipClass ? " " + chipClass : "");
+    sourceChip.replaceChildren(icon(unverified ? "alert" : info ? info.icon : "route"));
+    $("source-title").textContent = unverified ? "Unverified answer" : info ? info.title : "Answer received";
+    $("source-sub").textContent = unverified
+      ? "The answer cites no source. Confirm it with the IT Service Desk."
+      : info ? info.sub : "";
 
     const time = $("trace-time");
     time.textContent = elapsedMs < 1000 ? Math.round(elapsedMs) + " ms" : (elapsedMs / 1000).toFixed(1) + " s";
@@ -294,6 +303,20 @@
     const badge = el("span");
     setBadge(badge, data.source_used);
     meta.append(badge);
+
+    const warning = warningText(data);
+    if (warning) {
+      const box = el("div", "notice");
+      box.setAttribute("role", "alert");
+      const text = el("p");
+      const detail = warning.replace(/^Unverified answer:\s*/, "");
+      text.append(
+        el("strong", "", "Unverified answer. "),
+        document.createTextNode(detail.charAt(0).toUpperCase() + detail.slice(1)),
+      );
+      box.append(icon("alert"), text);
+      bubble.append(box);
+    }
 
     if (data.source_used === "web_search") {
       const notice = el("div", "notice");
@@ -564,13 +587,15 @@
     ticketStatus.hidden = false;
   }
 
+  function openTicketForm() {
+    setNavOpen(false);
+    ticketStatus.hidden = true;
+    ticketDialog.showModal();
+    ticketFirst.focus();
+  }
+
   for (const button of document.querySelectorAll(".js-open-ticket")) {
-    button.addEventListener("click", () => {
-      setNavOpen(false);
-      ticketStatus.hidden = true;
-      ticketDialog.showModal();
-      ticketFirst.focus();
-    });
+    button.addEventListener("click", openTicketForm);
   }
   for (const button of document.querySelectorAll(".js-close-ticket")) {
     button.addEventListener("click", () => ticketDialog.close());
@@ -583,6 +608,13 @@
       last_name: ticketLast.value.trim(),
       issue: ticketIssue.value.trim(),
     };
+    if (!$("ticket-extra").hidden) {
+      payload.title = $("ticket-summary").value.trim() || null;
+      payload.email = $("ticket-email").value.trim() || null;
+      payload.department = $("ticket-department").value.trim() || null;
+      payload.category = $("ticket-category").value;
+      payload.priority = $("ticket-priority").value;
+    }
     if (!payload.first_name) { setTicketStatus("Enter your first name.", "error"); ticketFirst.focus(); return; }
     if (!payload.last_name) { setTicketStatus("Enter your last name.", "error"); ticketLast.focus(); return; }
     if (payload.issue.length < 10) {
@@ -603,7 +635,8 @@
       if (response.ok) {
         ticketForm.reset();
         ticketDialog.close();
-        toast("Ticket submitted", "Your ticket number is #" + body.ticket_id + ".", "success");
+        toast("Ticket submitted", "Your ticket number is " + (body.ticket_number || "#" + body.ticket_id) + ".", "success");
+        document.dispatchEvent(new CustomEvent("ticket-created", { detail: body }));
       } else {
         setTicketStatus(typeof body.message === "string" ? body.message : "Could not submit the ticket (HTTP " + response.status + ").", "error");
       }
@@ -614,7 +647,28 @@
     }
   });
 
+  // Extra ticket fields appear only when the server stores them.
+  async function loadTicketOptions() {
+    try {
+      const response = await fetch("/api/ticket-options");
+      const options = await response.json();
+      if (!response.ok || !options.tracking) return;
+      const select = $("ticket-category");
+      for (const name of options.categories) {
+        const option = el("option", "", name);
+        option.value = name;
+        option.defaultSelected = name === "Other"; // so that form.reset() returns to it
+        select.append(option);
+      }
+      $("ticket-extra").hidden = false;
+    } catch (_) { /* the basic form still works */ }
+  }
+
+  // Shared with operations.js.
+  window.LorivaUI = { el, icon, chip, toast, openTicketForm };
+
   // ------------------------------------------------------------ start
 
+  loadTicketOptions();
   checkHealth();
 })();

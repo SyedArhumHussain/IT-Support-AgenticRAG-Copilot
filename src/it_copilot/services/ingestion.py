@@ -61,11 +61,20 @@ class IngestResult:
 # ---------------------------------------------------------------- file names
 
 
-def safe_filename(raw: str | None) -> str:
-    """Reduce a client-supplied name to a display-safe base name. Never used as a path."""
+def _base_name(raw: str | None) -> str:
     name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
     name = "".join(ch for ch in name if unicodedata.category(ch)[0] != "C")
-    name = unicodedata.normalize("NFC", name).strip()
+    return unicodedata.normalize("NFC", name).strip()
+
+
+def display_name(raw: str | None) -> str:
+    """Printable base name for the upload log; unlike `safe_filename` it never raises."""
+    return _base_name(raw)[:_MAX_NAME_LENGTH]
+
+
+def safe_filename(raw: str | None) -> str:
+    """Reduce a client-supplied name to a display-safe base name. Never used as a path."""
+    name = _base_name(raw)
     if not name or name in {".", ".."} or len(name) > _MAX_NAME_LENGTH:
         raise IngestionError("invalid_filename", "The file name is missing or invalid.", 400)
     return name

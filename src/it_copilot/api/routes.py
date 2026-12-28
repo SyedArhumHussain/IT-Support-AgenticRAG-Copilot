@@ -7,23 +7,33 @@ in its thread pool.
 from __future__ import annotations
 
 import math
+import re
 import secrets
 import threading
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Header, Request, UploadFile
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, field_validator
 
-from it_copilot.core import config
+from it_copilot.core import config, database
 from it_copilot.core.config import secret_value
 from it_copilot.core.logging import get_logger
 from it_copilot.rag import graph as graph_module
 from it_copilot.rag import vectorstore
+from it_copilot.rag.state import ProviderUnavailable
 from it_copilot.services import audit
-from it_copilot.services.ingestion import extension_of, ingest_file, safe_filename, temporary_upload
+from it_copilot.services.ingestion import (
+    IngestionError,
+    display_name,
+    extension_of,
+    ingest_file,
+    safe_filename,
+    temporary_upload,
+)
 
 log = get_logger(__name__)
 router = APIRouter()
@@ -70,6 +80,7 @@ class ChatResponse(BaseModel):
     trace: list[str]
     citations: list[CitationOut]
     final_query: str
+    warning: str | None = None
 
 
 _Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
@@ -79,11 +90,29 @@ class TicketRequest(BaseModel):
     first_name: _Name
     last_name: _Name
     issue: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=2000)]
+    # Optional, and stored only when PostgreSQL is configured.
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)] | None = None
+    category: Annotated[str, StringConstraints(max_length=80)] | None = None
+    priority: Literal["P1", "P2", "P3", "P4"] = "P3"
+    email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=254)] | None = None
+    department: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = (
+        None
+    )
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str | None) -> str | None:
+        if value and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("Enter a valid email address.")
+        return value or None
 
 
 class TicketResponse(BaseModel):
     request_id: str
-    ticket_id: int
+    ticket_id: int | uuid.UUID
+    # Only with PostgreSQL. The access token is shown once and lets the requester reply.
+    ticket_number: str | None = None
+    access_token: str | None = None
 
 
 class IngestResponse(BaseModel):
@@ -188,6 +217,30 @@ def precheck_ingest(request: Request) -> None:
         raise APIError(413, "file_too_large", f"The file is larger than the {limit_mb} MB limit.")
 
 
+# ---------------------------------------------------------------- upload log
+
+
+def _upload_error_code(exc: Exception) -> str:
+    if isinstance(exc, APIError | IngestionError):
+        return exc.code
+    if isinstance(exc, ProviderUnavailable):
+        return exc.error_code
+    if isinstance(exc, vectorstore.IndexDimensionMismatch):
+        return "index_dimension_mismatch"
+    return "internal_error"
+
+
+def log_rejected_upload(request_id: str, exc: APIError) -> None:
+    """Log an upload stopped by `precheck_ingest`; its file name was never read.
+
+    Callers without a valid key go to the server log only, so they cannot fill the database.
+    """
+    if exc.status_code in (401, 403):
+        log.warning("Upload %s refused: %s", request_id, exc.code)
+        return
+    audit.get_audit_log().record_upload(request_id=request_id, file_name="", result=exc.code)
+
+
 # ---------------------------------------------------------------- endpoints
 
 
@@ -228,16 +281,42 @@ def chat(
         trace=trace,
         citations=[CitationOut(**citation) for citation in result.get("citations") or []],
         final_query=result.get("current_query") or payload.question,
+        warning=result.get("warning"),
     )
 
 
-@router.post("/api/tickets", response_model=TicketResponse)
+def _create_operations_ticket(payload: TicketRequest, request_id: str) -> dict[str, Any]:
+    from it_copilot.services import operations_service, ticket_service
+
+    with database.transaction() as session:
+        ticket, token = ticket_service.create_ticket(
+            session,
+            requester_name=f"{payload.first_name} {payload.last_name}",
+            description=payload.issue,
+            title=payload.title or None,
+            category=payload.category or None,
+            priority=payload.priority,
+            requester_email=payload.email,
+            department=payload.department or None,
+        )
+        # Same transaction: a ticket is never saved without its queued agent run.
+        if config.get_settings().OPERATIONS_AUTO_START:
+            operations_service.start_run(session, ticket, correlation_id=request_id)
+    log.info("ticket %s created (request %s)", ticket.ticket_number, request_id)
+    return {"ticket_id": ticket.id, "ticket_number": ticket.ticket_number, "access_token": token}
+
+
+@router.post("/api/tickets", response_model=TicketResponse, response_model_exclude_none=True)
 def create_ticket(
     payload: TicketRequest,
     request: Request,
     _: None = Depends(enforce_chat_rate_limit),
 ) -> TicketResponse:
     request_id: str = request.state.request_id
+    if database.is_configured():
+        return TicketResponse(
+            request_id=request_id, **_create_operations_ticket(payload, request_id)
+        )
     ticket_id = audit.get_audit_log().create_ticket(
         request_id=request_id,
         first_name=payload.first_name,
@@ -255,20 +334,31 @@ def ingest(
     x_admin_key: Annotated[str | None, Header(alias="X-Admin-Key")] = None,
 ) -> IngestResponse:
     require_admin_key(x_admin_key)
-    filename = safe_filename(file.filename)
-    suffix = extension_of(filename)
-    max_bytes = config.get_settings().max_upload_bytes
-    with temporary_upload(file.file, suffix, max_bytes) as path:
-        result = ingest_file(path, filename, vectorstore.get_knowledge_base())
+    request_id: str = request.state.request_id
+    outcome = "internal_error"
+    try:
+        filename = safe_filename(file.filename)
+        suffix = extension_of(filename)
+        max_bytes = config.get_settings().max_upload_bytes
+        with temporary_upload(file.file, suffix, max_bytes) as path:
+            result = ingest_file(path, filename, vectorstore.get_knowledge_base())
+        outcome = "success"
+    except Exception as exc:
+        outcome = _upload_error_code(exc)
+        raise
+    finally:
+        audit.get_audit_log().record_upload(
+            request_id=request_id, file_name=display_name(file.filename), result=outcome
+        )
     log.info(
         "ingest %s doc_id=%s chunks=%d removed_stale=%d",
-        request.state.request_id,
+        request_id,
         result.doc_id,
         result.chunks,
         result.removed_stale,
     )
     return IngestResponse(
-        request_id=request.state.request_id,
+        request_id=request_id,
         doc_id=result.doc_id,
         source=result.source,
         chunks=result.chunks,

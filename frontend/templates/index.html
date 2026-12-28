@@ -13,6 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/logo-mark.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
   <script src="{{ url_for('static', path='js/app.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/operations.js') }}" defer></script>
 </head>
 <body data-max-upload-mb="{{ max_upload_mb }}" data-icons="{{ icons_url }}">
   <a class="skip-link" href="#question">Skip to question</a>
@@ -37,11 +38,29 @@
           <li><a class="nav-item" href="#trace">{{ icon("route") }}<span>Decision trace</span></a></li>
           <li><a class="nav-item" href="#how">{{ icon("info") }}<span>How answers work</span></a></li>
           <li><button type="button" class="nav-item js-open-ticket">{{ icon("ticket") }}<span>Support Ticket</span></button></li>
+          <li id="nav-my-tickets" hidden><button type="button" class="nav-item js-open-my-tickets">{{ icon("list") }}<span>My tickets</span></button></li>
         </ul>
 
-        <p class="nav-section">Knowledge base</p>
-        <ul class="nav-list">
+        <!-- Admin panel: revealed by operations.js after sign-in -->
+        <p class="nav-section" data-access="kb" hidden>Knowledge base</p>
+        <ul class="nav-list" data-access="kb" hidden>
           <li><button type="button" class="nav-item js-open-upload">{{ icon("file-plus") }}<span>Upload document</span></button></li>
+        </ul>
+
+        <p class="nav-section" data-access="staff" hidden>IT Operations</p>
+        <ul class="nav-list" data-access="staff" hidden>
+          <li><a class="nav-item" href="#ops-overview">{{ icon("grid") }}<span>Overview</span></a></li>
+          <li><a class="nav-item" href="#ops-tickets">{{ icon("list") }}<span>All Tickets</span></a></li>
+          <li><a class="nav-item" href="#ops-agent">{{ icon("bolt") }}<span>Operations Agent</span></a></li>
+          <li><a class="nav-item" href="#ops-approvals">{{ icon("shield") }}<span>Pending Approvals</span></a></li>
+          <li><a class="nav-item" href="#ops-executions">{{ icon("history") }}<span>Execution History</span></a></li>
+          <li><a class="nav-item" href="#ops-sla">{{ icon("clock") }}<span>SLA Monitoring</span></a></li>
+          <li><a class="nav-item" href="#ops-activity">{{ icon("activity") }}<span>Activity Logs</span></a></li>
+          <li><a class="nav-item" href="#ops-settings">{{ icon("gear") }}<span>Settings</span></a></li>
+        </ul>
+
+        <ul class="nav-list nav-signout" data-access="signout" hidden>
+          <li><button type="button" id="sign-out" class="nav-item">{{ icon("logout") }}<span>Sign out</span></button></li>
         </ul>
       </nav>
 
@@ -58,20 +77,23 @@
     <main class="main">
       <header class="page-header">
         <div>
-          <h1 class="page-title">IT Support Copilot</h1>
+          <h1 id="page-title" class="page-title">IT Support Copilot</h1>
           <p class="page-subtitle">Loriva Assist · IT Service Desk</p>
         </div>
         <div class="page-actions">
           <span id="status-pill" class="status-pill" role="status">
             <span class="status-dot" aria-hidden="true"></span><span id="status-text">Checking…</span>
           </span>
-          <button type="button" class="button button-dark js-open-upload" aria-label="Add document">
+          <button type="button" class="button button-dark js-open-upload" aria-label="Add document" data-access="kb" hidden>
             {{ icon("upload") }}<span>Add document</span>
           </button>
         </div>
       </header>
 
-      <section class="stats" aria-label="This session">
+      <!-- Staff dashboard: filled by operations.js, shown for #ops-… addresses -->
+      <section id="ops" class="ops" aria-labelledby="page-title" hidden></section>
+
+      <section id="chat-stats" class="stats" aria-label="This session">
         <article class="stat-card">
           <div class="stat-head"><span class="chip">{{ icon("chat") }}</span><h2 class="stat-label">Questions answered</h2></div>
           <p class="stat-value" id="stat-total">0</p>
@@ -94,7 +116,7 @@
         </article>
       </section>
 
-      <div class="workspace">
+      <div id="chat-workspace" class="workspace">
         <!-- Chat -->
         <section id="chat" class="card chat-card" aria-labelledby="chat-title">
           <header class="card-header">
@@ -241,6 +263,37 @@
         </div>
       </div>
 
+      <!-- Shown when tickets are stored in PostgreSQL -->
+      <div id="ticket-extra" hidden>
+        <div class="field-row">
+          <div>
+            <label for="ticket-email" class="field-label">Work email (optional)</label>
+            <input id="ticket-email" name="email" type="email" class="field" maxlength="254" autocomplete="email">
+          </div>
+          <div>
+            <label for="ticket-department" class="field-label">Department (optional)</label>
+            <input id="ticket-department" name="department" type="text" class="field" maxlength="80">
+          </div>
+        </div>
+        <label for="ticket-summary" class="field-label">Title (optional)</label>
+        <input id="ticket-summary" name="title" type="text" class="field" maxlength="160" placeholder="For example: VPN times out at home">
+        <div class="field-row">
+          <div>
+            <label for="ticket-category" class="field-label">Category</label>
+            <select id="ticket-category" name="category" class="field"></select>
+          </div>
+          <div>
+            <label for="ticket-priority" class="field-label">Priority</label>
+            <select id="ticket-priority" name="priority" class="field">
+              <option value="P4">P4 – Low</option>
+              <option value="P3" selected>P3 – Medium</option>
+              <option value="P2">P2 – High</option>
+              <option value="P1">P1 – Critical</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
       <label for="ticket-issue" class="field-label">Issue</label>
       <textarea id="ticket-issue" name="issue" class="field field-area" rows="5" maxlength="2000" required
                 placeholder="Describe the problem: what you were doing and what happened."></textarea>
@@ -253,6 +306,24 @@
       </div>
     </form>
   </dialog>
+
+  <!-- ============================================================ Operations dialogs (filled by operations.js) -->
+  <dialog id="role-dialog" class="dialog" aria-labelledby="role-title">
+    <div class="dialog-body">
+      <h2 id="role-title" class="dialog-title">Welcome to Loriva Assist</h2>
+      <p class="dialog-text">How are you using it today?</p>
+      <div class="role-choices">
+        <button type="button" id="role-user" class="role-choice">
+          {{ icon("chat") }}<strong>I'm a user</strong><span>Ask IT questions and raise support tickets.</span>
+        </button>
+        <button type="button" id="role-admin" class="role-choice">
+          {{ icon("shield") }}<strong>I'm an admin</strong><span>Sign in to manage documents and IT operations.</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="ops-dialog" class="dialog" aria-labelledby="ops-dialog-title"></dialog>
+  <dialog id="my-tickets-dialog" class="dialog dialog-wide" aria-labelledby="my-tickets-title"></dialog>
 
   <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 </body>

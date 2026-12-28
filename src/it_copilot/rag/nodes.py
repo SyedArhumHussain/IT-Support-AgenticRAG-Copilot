@@ -170,7 +170,8 @@ _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
             r"(?i)\b(password|passwd|pwd|passcode|passphrase|pin|secret|token|api[ _-]?key|"
-            r"access[ _-]?key|client[ _-]?secret|otp|mfa code)(\s*(?:is|=|:)\s*)\S+"
+            r"access[ _-]?key|client[ _-]?secret|otp|mfa code)"
+            r"([\"']?\s*(?:(?:\bis\b|=|:)\s*)+)\S+"
         ),
         r"\1\2[REDACTED_SECRET]",
     ),
@@ -197,7 +198,7 @@ _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
 
 
 def redact(text: str) -> str:
-    """Remove emails, IP addresses and credential-like strings before a web search."""
+    """Remove emails, IPs and credential-like strings before a web search or audit write."""
     for pattern, replacement in _REDACTIONS:
         text = pattern.sub(replacement, text)
     return text
@@ -291,7 +292,8 @@ def web_evidence(results: list[WebResult]) -> list[tuple[Citation, str]]:
 def finalize_citations(answer: str, evidence: list[Citation]) -> tuple[str, list[Citation]]:
     """Normalise [1], [1, 2] and 【1】 to [n], drop unknown numbers, return cited items.
 
-    If the answer cites nothing valid, every evidence item used is returned.
+    If the answer cites nothing valid, no citations are returned: listing evidence the
+    answer never pointed to would make an unverified answer look sourced.
     """
     by_id = {item["id"]: item for item in evidence}
     cited: set[int] = set()
@@ -305,8 +307,7 @@ def finalize_citations(answer: str, evidence: list[Citation]) -> tuple[str, list
         return match.group(1) + "".join(f"[{n}]" for n in valid)
 
     text = _CITATION.sub(replace, answer)
-    citations = [by_id[n] for n in sorted(cited)] if cited else list(evidence)
-    return text.strip(), citations
+    return text.strip(), [by_id[n] for n in sorted(cited)]
 
 
 # ---------------------------------------------------------------- nodes
@@ -385,6 +386,10 @@ def _generate(
     return finalize_citations(text, [citation for citation, _ in evidence])
 
 
+def _unverified_warning(citations: list[Citation]) -> str | None:
+    return None if citations else prompts.UNVERIFIED_WARNING
+
+
 def generate_from_kb(state: GraphState) -> dict[str, Any]:
     answer, citations = _generate(
         state, prompts.GENERATE_KB_SYSTEM, kb_evidence(state.get("kb_docs") or [])
@@ -395,6 +400,7 @@ def generate_from_kb(state: GraphState) -> dict[str, Any]:
         "answer": answer,
         "source_used": "private_kb",
         "citations": citations,
+        "warning": _unverified_warning(citations),
         "trace": ["generate_from_kb: done"],
     }
 
@@ -409,6 +415,7 @@ def generate_from_web(state: GraphState) -> dict[str, Any]:
         "answer": f"{answer}\n\n{prompts.WEB_NOTICE}",
         "source_used": "web_search",
         "citations": citations,
+        "warning": _unverified_warning(citations),
         "trace": ["generate_from_web: done"],
     }
 

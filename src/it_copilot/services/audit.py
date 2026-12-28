@@ -1,4 +1,8 @@
-"""SQLite decision log. Audit failures are logged and never break a chat response."""
+"""SQLite log of chat decisions and document uploads, plus support tickets.
+
+Audit failures are logged and never break a chat or upload response. Questions are redacted
+here, so no caller can store one unredacted.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ from typing import Any
 
 from it_copilot.core import config
 from it_copilot.core.logging import get_logger
+from it_copilot.rag.nodes import redact
 
 log = get_logger(__name__)
 
@@ -27,6 +32,14 @@ CREATE TABLE IF NOT EXISTS decisions (
     latency_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_decisions_created_at ON decisions (created_at);
+CREATE TABLE IF NOT EXISTS uploads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    result TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_uploads_created_at ON uploads (created_at);
 CREATE TABLE IF NOT EXISTS tickets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
@@ -49,7 +62,7 @@ class AuditLog:
             yield connection
 
     def initialize(self, retention_days: int) -> int:
-        """Create the table and delete rows older than the retention period."""
+        """Create the tables and delete decision and upload rows older than the retention period."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).isoformat()
         with self._connect() as connection:
@@ -57,6 +70,9 @@ class AuditLog:
             connection.executescript(_SCHEMA)
             deleted = connection.execute(
                 "DELETE FROM decisions WHERE created_at < ?", (cutoff,)
+            ).rowcount
+            deleted += connection.execute(
+                "DELETE FROM uploads WHERE created_at < ?", (cutoff,)
             ).rowcount
         return deleted
 
@@ -78,7 +94,7 @@ class AuditLog:
                     (
                         datetime.now(UTC).isoformat(),
                         request_id,
-                        question,
+                        redact(question),
                         source_used,
                         json.dumps(trace),
                         latency_ms,
@@ -86,6 +102,18 @@ class AuditLog:
                 )
         except Exception:
             log.exception("Audit write failed for request %s", request_id)
+
+    def record_upload(self, *, request_id: str, file_name: str, result: str) -> None:
+        """Store one upload. `result` is "success" or the API error code."""
+        try:
+            with self._connect() as connection:
+                connection.execute(
+                    "INSERT INTO uploads (created_at, request_id, file_name, result) "
+                    "VALUES (?, ?, ?, ?)",
+                    (datetime.now(UTC).isoformat(), request_id, file_name, result),
+                )
+        except Exception:
+            log.exception("Upload audit write failed for request %s", request_id)
 
     def create_ticket(self, *, request_id: str, first_name: str, last_name: str, issue: str) -> int:
         """Store a support ticket and return its number. Failures propagate: a ticket must not
@@ -104,6 +132,14 @@ class AuditLog:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
                 "SELECT * FROM decisions ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def recent_uploads(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                "SELECT * FROM uploads ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [dict(row) for row in rows]
 

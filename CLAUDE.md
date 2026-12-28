@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-NovaRetail IT Support Copilot: a FastAPI web app plus a LangGraph agentic RAG workflow. It answers from a private Pinecone KB first, grades the evidence, falls back to Tavily web search, rewrites and retries once, and otherwise refuses with a fixed Service Desk message. `README.md` is the full spec of behaviour (workflow, trace strings, failure table, API, security); keep it in sync with the code.
+NovaRetail IT Support Copilot: a FastAPI web app plus a LangGraph agentic RAG workflow. It answers from a private Pinecone KB first, grades the evidence, falls back to Tavily web search, rewrites and retries once, and otherwise refuses with a fixed Service Desk message. With a PostgreSQL `DATABASE_URL` it also runs a second LangGraph workflow, the IT operations agent (investigate a ticket, propose an action, wait for human approval, run it simulated, verify), with a staff dashboard. `README.md` is the full spec of behaviour (workflow, trace strings, failure table, API, security); keep it in sync with the code.
 
 ## Commands
 
@@ -12,9 +12,14 @@ NovaRetail IT Support Copilot: a FastAPI web app plus a LangGraph agentic RAG wo
 uv sync                                              # install from uv.lock (Python 3.11)
 uv run pytest                                        # all tests: offline, no keys
 uv run pytest tests/test_graph_routing.py::test_kb_answer   # single test
-uv run ruff check .                                  # lint (ruff format for formatting)
+uv run ruff check . && uv run ruff format --check .  # lint and format check
+uv run pip-audit --skip-editable                     # dependency vulnerabilities (needs network)
 uv run uvicorn it_copilot.main:app --reload --port 8000
-uv run langgraph dev                                 # Studio, loads rag/graph.py:graph
+uv run langgraph dev                                 # Studio, loads both graphs in langgraph.json
+uv run alembic upgrade head                          # operations tables; writes to the DATABASE_URL database
+uv run python scripts/create_admin.py --email E --name N   # staff account, prompts for the password
+uv run python -m it_copilot.operations.worker        # agent worker as its own process
+uv run python scripts/test_crash_recovery.py         # kills real workers; offline
 uv run python scripts/ingest_sample_kb.py            # live: calls OpenAI + Pinecone (paid)
 ```
 
@@ -22,8 +27,8 @@ Add dependencies with `uv add` (or `uv add --dev`), never by hand-pinning versio
 
 ## Architecture notes (cross-file)
 
-- **One graph everywhere.** `rag/graph.py` compiles `graph` at import; FastAPI (`api/routes.py`), Studio (`langgraph.json`) and tests all use it. Input schema is `GraphInput` (question only); nodes must default every other state field. `route_question` picks its next node with `Command(goto=...)`; the grade routers are plain conditional-edge functions in `nodes.py`.
-- **No work at import.** Clients are lazy `lru_cache` factories: `nodes.get_chat_model`, `nodes.get_tavily_client`, `vectorstore.get_embeddings/get_pinecone_client/get_knowledge_base`, `audit.get_audit_log`. Keep it that way; a test asserts importing makes no network calls.
+- **One RAG graph everywhere.** `rag/graph.py` compiles `graph` at import; FastAPI (`api/routes.py`), Studio (`langgraph.json`) and tests all use it. Input schema is `GraphInput` (question only); nodes must default every other state field. `route_question` picks its next node with `Command(goto=...)`; the grade routers are plain conditional-edge functions in `nodes.py`.
+- **No work at import.** Clients are lazy `lru_cache` factories: `nodes.get_chat_model`, `nodes.get_tavily_client`, `vectorstore.get_embeddings/get_pinecone_client/get_knowledge_base`, `audit.get_audit_log`, `database.get_engine`, `observability.get_langfuse`. Keep it that way; a test asserts importing makes no network calls.
 - **Settings access.** Always call `config.get_settings()` through the module (`from it_copilot.core import config`), never `from ...config import get_settings`. Tests replace `config.get_settings`. Production key validation lives in `Settings._check_production` and is triggered in the FastAPI lifespan, not at import.
 - **Outage vs. weak evidence.** `ProviderUnavailable` / `KnowledgeBaseNotReady` (in `rag/state.py`) are raised by nodes/vectorstore for OpenAI (chat and embeddings) and Pinecone failures and missing keys, pass through the graph, and become HTTP 503 in `main.py`. Never convert them to `weak` or fall back to web. Invalid model output (parse/schema errors, truncated or filtered replies) is not an outage: router → `kb`, grader → `weak`. All Tavily failures → `search_web: failed`.
 - **Trace strings are an API contract** (`"{node}: {outcome}"`), asserted exactly in tests and mapped to labels in `frontend/static/js/app.js`.
@@ -31,15 +36,28 @@ Add dependencies with `uv add` (or `uv add --dev`), never by hand-pinning versio
 - **Ingestion IDs** are `{doc_id}#{chunk_index}`; `doc_id` derives from the normalised file name (`services/ingestion.make_doc_id`). Re-upload = upsert new, then list by prefix and delete leftovers. Never delete a Pinecone index.
 - **Errors** always use `{"error", "message", "request_id"}`; never return exception text. `/api/ingest` admin-key and Content-Length checks run in the `request_context` middleware before the body is read.
 
+## Operations agent (cross-file)
+
+- Optional: everything in `operations/` needs `DATABASE_URL`. Without it, tickets use SQLite and operations endpoints return 503. Keep both paths working.
+- `operations_runs` is the durable queue. API handlers only change rows; only `operations/worker.py` runs the graph. It decides what to resume from the checkpoint plus rows, never from memory.
+- Lock the ticket before the run. Use `with database.transaction()` in routes so the commit finishes before the response. Read-only endpoints use `database.read()` (no BEGIN/COMMIT). Neon is about 200 ms away, so avoid extra statements; a test in `test_sla.py` limits them.
+- Node writes must be safe to repeat (deterministic IDs), because a step can run again after a crash.
+- Actions go only through `services/action_executor.py`: record, commit, send, record the result. Never re-send an action without asking the target first; unclear means `uncertain` and escalate. Never delete approvals or executions.
+- The model picks an action name from `tools.REGISTRY`; risk and permissions come from code. New actions stay simulated unless the user authorises a real one.
+- `observability.span` must never carry ticket text or exception text.
+- Dashboard: `frontend/static/js/operations.js`, hash routes `#ops-…`. Requests with a ticket access code omit cookies, or a signed-in staff cookie makes them fail the CSRF check.
+- `app.js` loads first and shares its helpers with `operations.js` through `window.LorivaUI`.
+- Schema changes need a new Alembic revision, and `alembic check` must be clean. Alembic connects to whatever `DATABASE_URL` is in `.env` (the Neon production branch, through `database.migration_url()`), so point it at a scratch PostgreSQL (the `pixeltable-pgserver` dev dependency provides one) while developing.
+
 ## Tests
 
-Fakes live in `tests/conftest.py` (`FakeChatModel`, `FakeEmbeddings`, `FakePinecone`/`FakeIndex`, `FakeTavily`, PDF/DOCX builders). An autouse fixture clears env vars, swaps `config.get_settings` (use the `use_settings(**overrides)` fixture to change values), points the audit DB at `tmp_path` and clears the factory caches. Tests must stay offline and independent of `.env`. Never weaken a test to make it pass.
+Fakes live in `tests/conftest.py` (`FakeChatModel`, `FakeEmbeddings`, `FakePinecone`/`FakeIndex`, `FakeTavily`, `FakeAgentModel`, PDF/DOCX builders). An autouse fixture clears env vars, swaps `config.get_settings` (use the `use_settings(**overrides)` fixture to change values), points the audit DB at `tmp_path` and clears the factory caches. Operations tests use a real embedded PostgreSQL (`ops_db`, `ops`, `api` fixtures); `TEST_DATABASE_URL` may point only to an empty server. Tests must stay offline and independent of `.env`. Never weaken a test to make it pass.
 
 ## Constraints from the project spec
 
-- Keep the file structure in `README.md` → "Project layout". The only extra files allowed are `__init__.py`, `.dockerignore`, `tests/conftest.py` and the UI assets in `frontend/static/img/`; ask before adding others.
-- UI is branded Loriva AI (light workspace, deep-green sidebar). Icons come from the same-origin sprite `static/img/icons.svg` (`<use href>`), which keeps the strict CSP: no inline styles/scripts, no CDN.
+- Keep the file structure in `README.md` → "Project layout". The only extra files allowed are `__init__.py`, `.dockerignore`, `tests/conftest.py`, `migrations/script.py.mako` and the UI assets in `frontend/static/img/`; ask before adding others.
+- UI is branded Loriva Assist (light workspace, deep-green sidebar). Icons come from the same-origin sprite `static/img/icons.svg` (`<use href>`), which keeps the strict CSP: no inline styles/scripts, no CDN.
 - The LLM was switched from Groq to OpenAI at the user's request (spec originally said Groq).
 - Don't use `langchain-community`, `langchain-pinecone`, `langchain-tavily`, HuggingFace or `sentence-transformers`. Call the Pinecone and Tavily SDKs directly.
 - Chat and ingest handlers stay sync `def`. Don't set `max_tokens` or `temperature` on the chat model (reasoning models reject temperature and a low cap truncates answers).
-- Never open, print or commit `.env`. Don't call paid APIs, run live ingestion, commit or push unless asked.
+- Never open, print or commit `.env`. Don't call paid APIs, run live ingestion, migrate the user's database, commit or push unless asked.

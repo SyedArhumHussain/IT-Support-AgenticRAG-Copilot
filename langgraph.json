@@ -3,7 +3,8 @@
   "python_version": "3.11",
   "dependencies": ["."],
   "graphs": {
-    "it_copilot": "./src/it_copilot/rag/graph.py:graph"
+    "it_copilot": "./src/it_copilot/rag/graph.py:graph",
+    "it_operations": "./src/it_copilot/operations/graph.py:graph"
   },
   "env": ".env"
 }

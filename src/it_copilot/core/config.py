@@ -34,6 +34,19 @@ CHUNK_SIZE = 900
 CHUNK_OVERLAP = 120
 MIN_ADMIN_KEY_LENGTH = 32
 
+DEFAULT_TICKET_CATEGORIES = [
+    "Network / VPN",
+    "Account / Login",
+    "Hardware",
+    "Software / Application",
+    "Email / Microsoft 365",
+    "Printer",
+    "Server / Infrastructure",
+    "Security",
+    "Access / Permissions",
+    "Other",
+]
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -62,6 +75,38 @@ class Settings(BaseSettings):
     CHAT_RATE_LIMIT_PER_MINUTE: int = Field(default=20, ge=1)
     AUDIT_RETENTION_DAYS: int = Field(default=30, ge=1)
     LOG_LEVEL: str = "INFO"
+
+    # --- IT operations (tickets, agent, dashboard). Off until DATABASE_URL is set.
+    DATABASE_URL: SecretStr | None = None
+    LANGGRAPH_CHECKPOINT_DATABASE_URL: SecretStr | None = None  # defaults to DATABASE_URL
+    DATABASE_POOL_SIZE: int = Field(default=5, ge=1, le=50)
+    TICKET_CATEGORIES: list[str] = Field(default=DEFAULT_TICKET_CATEGORIES, min_length=1)
+    TICKET_RATE_LIMIT_PER_MINUTE: int = Field(default=30, ge=1)
+    SESSION_HOURS: int = Field(default=8, ge=1, le=168)
+
+    # Minutes on the clock, 24/7. SLA_Pn_MINUTES is the resolution target.
+    SLA_P1_MINUTES: int = Field(default=240, ge=1)
+    SLA_P2_MINUTES: int = Field(default=480, ge=1)
+    SLA_P3_MINUTES: int = Field(default=4320, ge=1)
+    SLA_P4_MINUTES: int = Field(default=14400, ge=1)
+    SLA_P1_RESPONSE_MINUTES: int = Field(default=15, ge=1)
+    SLA_P2_RESPONSE_MINUTES: int = Field(default=60, ge=1)
+    SLA_P3_RESPONSE_MINUTES: int = Field(default=240, ge=1)
+    SLA_P4_RESPONSE_MINUTES: int = Field(default=1440, ge=1)
+    SLA_AT_RISK_PERCENT: int = Field(default=80, ge=1, le=99)
+    SLA_PAUSE_FOR_REQUESTER: bool = True
+    SLA_PAUSE_FOR_APPROVAL: bool = False
+
+    SIMULATED_ACTIONS_ENABLED: bool = True
+    OPERATIONS_AUTO_START: bool = True  # start the agent when a ticket is created
+    OPERATIONS_WORKER_ENABLED: bool = True  # run the worker inside the web process
+    OPERATIONS_LEASE_SECONDS: int = Field(default=60, ge=2)
+    OPERATIONS_MAX_QUESTIONS: int = Field(default=5, ge=0, le=20)
+    OPERATIONS_MAX_PROPOSALS: int = Field(default=3, ge=1, le=10)
+
+    LANGFUSE_PUBLIC_KEY: str = ""
+    LANGFUSE_SECRET_KEY: SecretStr | None = None
+    LANGFUSE_HOST: str = "https://cloud.langfuse.com"
 
     @model_validator(mode="after")
     def _check_production(self) -> Settings:

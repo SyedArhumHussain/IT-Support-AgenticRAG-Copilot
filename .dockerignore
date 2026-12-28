@@ -22,3 +22,10 @@ data/audit.db*
 tests/
 .claude/
 CLAUDE.md
+
+# Neon CLI tooling: only used on a developer's machine
+node_modules/
+.neon
+neon.ts
+package.json
+package-lock.json

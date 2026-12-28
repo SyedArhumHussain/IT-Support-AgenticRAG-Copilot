@@ -72,13 +72,23 @@ WEB_NOTICE = (
     "IT should validate it before anyone changes a company-managed system."
 )
 
+UNVERIFIED_WARNING = (
+    "Unverified answer: this answer does not cite any source, so it could not be checked "
+    "against the evidence. Confirm it with the IT Service Desk before acting on it."
+)
+
 INSUFFICIENT_MESSAGE = (
     "I couldn't find reliable information to answer this, so I won't guess. Please contact "
     "the NovaRetail IT Service Desk through the IT portal, by email at "
     "servicedesk@novaretail.example or on extension 4357, and they will help you."
 )
 
-_TAG = re.compile(r"</?\s*(question|query|evidence)\b[^>]*>", re.IGNORECASE)
+# Also catches spaced tags ("< / evidence >"), zero-width characters and a missing ">".
+_GAP = r"[\s\u200b-\u200d\u2060\ufeff]*"
+_TAG = re.compile(
+    rf"<{_GAP}/?{_GAP}(question|query|evidence)\b(?:[^<>]*>)?",
+    re.IGNORECASE,
+)
 
 
 def _clean(text: str) -> str:
@@ -87,7 +97,9 @@ def _clean(text: str) -> str:
 
 
 def _attr(text: str) -> str:
-    return _clean(text).replace('"', "'").replace("\n", " ")
+    """Make text safe inside a quoted attribute: it cannot end the quotes, the tag or the line."""
+    text = re.sub(r"[<>]", " ", _clean(text)).replace('"', "'")
+    return " ".join(text.split())
 
 
 def question_block(question: str) -> str:

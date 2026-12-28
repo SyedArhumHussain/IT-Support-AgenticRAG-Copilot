@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
 import tempfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,7 @@ from pypdf import PdfReader, PdfWriter
 from it_copilot.core import config
 from it_copilot.main import app
 from it_copilot.rag import vectorstore
+from it_copilot.services import audit
 from it_copilot.services.ingestion import (
     IngestionError,
     ingest_file,
@@ -340,3 +343,75 @@ def test_ingest_dimension_mismatch_returns_409(
     with TestClient(app) as test_client:
         response = post_file(test_client, "vpn.md", b"## VPN\n\nText.")
     assert_error(response, 409, "index_dimension_mismatch")
+
+
+# ---------------------------------------------------------------- upload log
+
+
+def uploads() -> list[tuple[str, str]]:
+    """(file name, result) of every logged upload, oldest first."""
+    rows = reversed(audit.get_audit_log().recent_uploads())
+    return [(row["file_name"], row["result"]) for row in rows]
+
+
+def test_uploads_are_logged_with_time_name_and_result(client: TestClient) -> None:
+    response = post_file(client, "../vpn.md", b"## VPN\n\nUse GlobalProtect.")
+    post_file(client, "malware.exe", b"MZ")
+    post_file(client, "broken.pdf", b"not a pdf")
+    post_file(client, "n" * 300 + ".md", b"text")
+    post_file(client, "big.txt", b"a" * (1024 * 1024 + 10))
+    post_file(client, "huge.txt", b"a" * (2 * 1024 * 1024))
+    assert uploads() == [
+        ("vpn.md", "success"),
+        ("malware.exe", "unsupported_file_type"),
+        ("broken.pdf", "corrupt_file"),
+        ("n" * 255, "invalid_filename"),
+        ("big.txt", "file_too_large"),
+        ("", "file_too_large"),  # refused from its headers, before the name was read
+    ]
+    first = audit.get_audit_log().recent_uploads()[-1]
+    assert first["request_id"] == response.json()["request_id"]
+    assert datetime.now(UTC) - datetime.fromisoformat(first["created_at"]) < timedelta(minutes=1)
+
+
+@pytest.mark.parametrize(
+    ("error", "result"),
+    [
+        (vectorstore.ProviderUnavailable("pinecone"), "service_unavailable"),
+        (vectorstore.IndexDimensionMismatch("size"), "index_dimension_mismatch"),
+        (RuntimeError("boom"), "internal_error"),
+    ],
+)
+def test_failed_storage_is_logged(
+    knowledge_base: vectorstore.PineconeKnowledgeBase,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    result: str,
+) -> None:
+    def fail(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(knowledge_base, "replace_document", fail)
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        assert post_file(test_client, "vpn.md", b"text").json()["error"] == result
+    assert uploads() == [("vpn.md", result)]
+
+
+def test_admin_key_is_never_logged(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    post_file(client, "vpn.md", b"## VPN\n\nText.")
+    post_file(client, "vpn.md", b"text", key="wrong-key-attempt")
+    post_file(client, "vpn.md", b"text", key=None)
+    assert uploads() == [("vpn.md", "success")]  # no database rows without a valid key
+    assert caplog.text.count("refused: unauthorized") == 2
+    raw = b"".join(p.read_bytes() for p in config.AUDIT_DB_PATH.parent.glob("audit.db*"))
+    for key in (ADMIN_KEY, "wrong-key-attempt"):
+        assert key not in caplog.text and key.encode() not in raw
+
+
+def test_upload_log_failure_does_not_break_upload(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    broken = audit.AuditLog(tmp_path / "missing-dir" / "audit.db")
+    monkeypatch.setattr(audit, "get_audit_log", lambda: broken)
+    assert post_file(client, "vpn.md", b"## VPN\n\nText.").status_code == 200

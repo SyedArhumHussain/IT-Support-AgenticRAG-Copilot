@@ -22,6 +22,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY frontend ./frontend
 COPY scripts ./scripts
+COPY alembic.ini ./
+COPY migrations ./migrations
 COPY data/sample_kb ./data/sample_kb
 RUN uv sync --frozen --no-dev
 
@@ -36,6 +38,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
 
-# One worker: the chat rate limiter keeps its state in memory.
+# Migrations are a separate step: docker run --env-file .env it-copilot alembic upgrade head
+# One worker: the rate limiters keep their state in memory.
 # Behind a reverse proxy, set FORWARDED_ALLOW_IPS to the proxy's address so client IPs are correct.
 CMD ["uvicorn", "it_copilot.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

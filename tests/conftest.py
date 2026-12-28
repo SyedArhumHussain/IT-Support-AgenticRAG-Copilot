@@ -5,8 +5,12 @@ from __future__ import annotations
 import hashlib
 import io
 import math
+import os
 import re
+import tempfile
+import uuid
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,11 +19,16 @@ from langchain_core.documents import Document
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage
 from pinecone.errors import NotFoundError
+from sqlalchemy import select, update
+from sqlalchemy import text as sql_text
 
-from it_copilot.core import config
+from it_copilot.core import config, database
+from it_copilot.operations import models, observability, worker
+from it_copilot.operations import nodes as ops_nodes
+from it_copilot.operations.state import Investigation, Proposal
 from it_copilot.rag import nodes, prompts, vectorstore
 from it_copilot.rag.state import GradeDecision, RouteDecision
-from it_copilot.services import audit
+from it_copilot.services import admin_service, audit, operations_service, ticket_service
 
 TEST_DIM = 64
 ADMIN_KEY = "test-admin-key-" + "x" * 32
@@ -67,6 +76,7 @@ _CACHED_FACTORIES = (
     nodes.get_chat_model,
     nodes.get_tavily_client,
     audit.get_audit_log,
+    observability.get_langfuse,
 )
 
 
@@ -433,3 +443,220 @@ def kb_doc(text: str, source: str = "handbook.md", page: int | None = None) -> D
     if page is not None:
         metadata["page"] = page
     return Document(page_content=text, metadata=metadata)
+
+
+# ---------------------------------------------------------------- operations (PostgreSQL)
+#
+# These tests need a real PostgreSQL, because locks, unique indexes and JSONB are the point.
+# A private one is started from the dev dependency `pixeltable-pgserver`, so nothing has to be
+# installed. Set TEST_DATABASE_URL to use another EMPTY server: its it_ops tables are cleared.
+
+PASSWORD = "correct-horse-battery"
+
+
+@pytest.fixture(scope="session")
+def pg_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    if url := os.environ.get("TEST_DATABASE_URL"):
+        yield url
+        return
+    import pixeltable_pgserver
+
+    # A short path: PostgreSQL's socket path has a length limit.
+    with tempfile.TemporaryDirectory(prefix="itops-pg-") as directory:
+        server = pixeltable_pgserver.get_server(directory, cleanup_mode="stop")
+        yield server.get_uri()
+        server.cleanup()
+
+
+@pytest.fixture(scope="session")
+def pg_schema(pg_url: str) -> str:
+    """The schema comes from the real migration, so the tests cover it too."""
+    from alembic import command
+    from alembic.config import Config
+
+    original = config.get_settings
+    config.get_settings = lambda: make_settings(DATABASE_URL=pg_url)
+    database.dispose()
+    try:
+        command.upgrade(Config(str(config.PROJECT_ROOT / "alembic.ini")), "head")
+        with worker.open_checkpointer() as saver:
+            saver.setup()
+    finally:
+        database.dispose()
+        config.get_settings = original
+    return pg_url
+
+
+class FakeAgentModel:
+    """Scripted answers for the operations agent. Lists are used in order; the last repeats."""
+
+    def __init__(self) -> None:
+        self.investigations: list[Any] = [investigation("propose")]
+        self.proposals: list[Any] = [proposal("vpn_session_reset")]
+        self.calls: list[tuple[str, str, str]] = []
+
+    def __call__(self, schema: type, system: str, user: str) -> Any:
+        self.calls.append((schema.__name__, system, user))
+        script = self.investigations if schema is Investigation else self.proposals
+        value = script.pop(0) if len(script) > 1 else script[0]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+def investigation(next_step: str, question: str = "", priority: str = "P3") -> Investigation:
+    return Investigation(
+        findings="The user cannot connect.",
+        next_step=next_step,
+        question=question,
+        recommended_priority=priority,
+    )
+
+
+def proposal(action_type: str) -> Proposal:
+    return Proposal(action_type=action_type, problem_summary="VPN is stuck.", reason="It fits.")
+
+
+class Ops:
+    """Helpers shared by the operations tests."""
+
+    def __init__(self, model: FakeAgentModel, new_worker: Callable[[], Any]) -> None:
+        self.model = model
+        self.new_worker = new_worker
+        self.worker = new_worker()
+
+    def ticket(self, *, start: bool = True, **fields: Any) -> uuid.UUID:
+        values = {
+            "requester_name": "Sara Khan",
+            "requester_email": "sara@example.com",
+            "description": "I cannot connect to the VPN from home.",
+            "category": "Network / VPN",
+            **fields,
+        }
+        with database.transaction() as session:
+            ticket, _ = ticket_service.create_ticket(session, **values)
+            if start:
+                operations_service.start_run(session, ticket, correlation_id="test")
+            return ticket.id
+
+    def user(self, role: str = "admin", email: str | None = None) -> models.AdminUser:
+        with database.transaction() as session:
+            return admin_service.create_user(
+                session,
+                email=email or f"{role}@example.com",
+                name=role,
+                role=role,
+                password=PASSWORD,
+            )
+
+    def drain(self) -> None:
+        """Let the worker do everything it can right now."""
+        for _ in range(20):
+            if not self.worker.run_once():
+                return
+        raise AssertionError("the worker never went idle")
+
+    def get(self, ticket_id: uuid.UUID) -> dict[str, Any]:
+        with database.transaction() as session:
+            return admin_service.ticket_detail(session, session.get(models.Ticket, ticket_id))
+
+    def answer(self, ticket_id: uuid.UUID, text: str) -> None:
+        with database.transaction() as session:
+            ticket = ticket_service.lock_ticket(session, ticket_id)
+            run = operations_service.latest_run(session, ticket_id)
+            question = operations_service.pending_question(session, run)
+            operations_service.answer_question(
+                session, ticket, question_id=question.id, answer=text, admin_id=None
+            )
+
+    def decide(
+        self, ticket_id: uuid.UUID, admin: models.AdminUser, decision: str = "approved"
+    ) -> None:
+        with database.transaction() as session:
+            ticket = ticket_service.lock_ticket(session, ticket_id)
+            pending = admin_service.operations(session, ticket_id)["pending_proposal"]
+            operations_service.decide(
+                session,
+                ticket,
+                admin,
+                proposal_id=pending["id"],
+                proposal_version=pending["proposal_version"],
+                decision=decision,
+                comments="checked",
+            )
+
+    def rows(self, model: type) -> list[Any]:
+        with database.transaction() as session:
+            return list(session.scalars(select(model)))
+
+    def expire_leases(self) -> None:
+        """What time does after a worker is killed."""
+        with database.transaction() as session:
+            session.execute(
+                update(models.OperationsRun).values(
+                    lease_expires_at=models.utcnow() - timedelta(seconds=1),
+                    next_attempt_at=models.utcnow(),
+                )
+            )
+
+
+@pytest.fixture
+def ops_db(pg_schema: str, use_settings: Callable[..., config.Settings]) -> Iterator[Callable]:
+    """Empty tables, and a function to change settings while staying on the test database."""
+
+    def apply(**overrides: Any) -> config.Settings:
+        values = {"DATABASE_URL": pg_schema, "OPERATIONS_WORKER_ENABLED": False, **overrides}
+        return use_settings(**values)
+
+    apply()
+    database.dispose()
+    with database.transaction() as session:
+        names = [f"it_ops.{table.name}" for table in models.Base.metadata.sorted_tables]
+        names += ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]
+        session.execute(sql_text(f"TRUNCATE {', '.join(names)} CASCADE"))
+    yield apply
+    database.dispose()
+
+
+@pytest.fixture
+def ops(ops_db: Callable, monkeypatch: pytest.MonkeyPatch) -> Iterator[Ops]:
+    model = FakeAgentModel()
+    monkeypatch.setattr(ops_nodes, "invoke_structured", model)
+    with worker.open_checkpointer() as saver:
+        yield Ops(model, lambda: worker.Worker(saver))
+
+
+class Staff:
+    """An HTTP client signed in with one role. Sends the CSRF header like the dashboard."""
+
+    def __init__(self, app: Any, email: str) -> None:
+        from fastapi.testclient import TestClient
+
+        self.client = TestClient(app, raise_server_exceptions=False)
+        response = self.client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+        assert response.status_code == 200, response.text
+        self.headers = {"X-CSRF-Token": response.json()["csrf_token"]}
+
+    def __call__(self, method: str, path: str, **kwargs: Any) -> Any:
+        kwargs.setdefault("headers", self.headers)
+        return self.client.request(method, path, **kwargs)
+
+
+@pytest.fixture
+def api(ops: Ops) -> Iterator[Any]:
+    """The public client; `api.staff(role)` signs in, creating the account if needed."""
+    from fastapi.testclient import TestClient
+
+    from it_copilot.main import app
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        signed_in: dict[str, Staff] = {}
+
+        def staff(role: str = "admin") -> Staff:
+            if role not in signed_in:
+                ops.user(role)
+                signed_in[role] = Staff(app, f"{role}@example.com")
+            return signed_in[role]
+
+        client.staff = staff
+        yield client

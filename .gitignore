@@ -17,3 +17,5 @@ wheels/
 
 # Audit database and SQLite side files
 data/audit.db*
+.neon
+node_modules/

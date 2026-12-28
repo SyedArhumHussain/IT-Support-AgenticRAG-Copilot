@@ -44,6 +44,7 @@ class GraphState(TypedDict, total=False):
     retry_count: int
     trace: Annotated[list[str], operator.add]
     citations: list[Citation]
+    warning: str | None  # set when a generated answer cites no valid evidence
 
 
 # Strict json_schema mode requires every field to be required. Docstrings and field
