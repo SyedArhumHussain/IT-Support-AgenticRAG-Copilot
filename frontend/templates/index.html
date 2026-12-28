@@ -1,4 +1,4 @@
-{%- set icons_url = url_for('static', path='img/icons.svg') -%}
+{%- set icons_url = url_for('static', path='img/icons.svg').path -%}
 {%- macro icon(name, cls="icon") -%}
 <svg class="{{ cls }}" aria-hidden="true" focusable="false"><use href="{{ icons_url }}#i-{{ name }}"></use></svg>
 {%- endmacro -%}
@@ -10,10 +10,10 @@
   <meta name="description" content="Loriva Assist answers NovaRetail IT questions from the company knowledge base, with sources.">
   <meta name="theme-color" content="#173d35">
   <title>Loriva Assist · {{ app_title }}</title>
-  <link rel="icon" type="image/png" href="{{ url_for('static', path='img/logo.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
-  <script src="{{ url_for('static', path='js/app.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/operations.js') }}" defer></script>
+  <link rel="icon" type="image/png" href="{{ url_for('static', path='img/logo.png').path }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/style.css').path }}">
+  <script src="{{ url_for('static', path='js/app.js').path }}" defer></script>
+  <script src="{{ url_for('static', path='js/operations.js').path }}" defer></script>
 </head>
 <body data-max-upload-mb="{{ max_upload_mb }}" data-icons="{{ icons_url }}">
   <a class="skip-link" href="#question">Skip to question</a>
@@ -23,7 +23,7 @@
     <aside class="sidebar" aria-label="Main navigation">
       <div class="sidebar-top">
         <a class="brand" href="#chat" aria-label="Loriva Assist home">
-          <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="" width="34" height="34">
+          <img class="brand-logo" src="{{ url_for('static', path='img/logo.png').path }}" alt="" width="34" height="34">
           <span class="brand-name">Loriva Assist</span>
         </a>
         <button type="button" id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-controls="sidebar-nav">
@@ -129,7 +129,7 @@
 
           <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions">
             <div id="empty-state" class="empty-state">
-              <img class="empty-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="" width="60" height="60">
+              <img class="empty-logo" src="{{ url_for('static', path='img/logo.png').path }}" alt="" width="60" height="60">
               <p class="empty-title">How can IT help today?</p>
               <p class="empty-text">Try one of these common questions:</p>
               <div class="examples" role="list">
