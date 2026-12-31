@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -15,7 +16,7 @@ from sqlalchemy import update
 
 from it_copilot.api import auth_routes
 from it_copilot.core import database, security
-from it_copilot.main import app
+from it_copilot.main import app, asset_version
 from it_copilot.operations import models
 
 ID = uuid.uuid4()
@@ -381,6 +382,21 @@ def test_accounts_work_without_a_database(neon: FakeNeonAuth, use_settings: Any)
         assert client.post("/api/tickets", json=TICKET).status_code == 401
         assert client.post("/api/account/signup", json=SIGN_UP).status_code == 201
         assert client.post("/api/tickets", json=TICKET).status_code == 200
+
+
+def test_browsers_get_new_files_after_a_deploy(use_settings: Any) -> None:
+    use_settings()
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.headers["Cache-Control"] == "no-cache"
+        links = re.findall(
+            r'(?:src|href|data-icons)="(/static/[^"#]+\.(?:js|css|svg)[^"#]*)', page.text
+        )
+        assert len(set(links)) == 4 and all(f"?v={asset_version()}" in link for link in links)
+        for link in set(links):
+            response = client.get(link)
+            assert response.status_code == 200
+            assert response.headers["Cache-Control"] == "no-cache" and response.headers["ETag"]
 
 
 def test_accounts_are_off_by_default(use_settings: Any) -> None:

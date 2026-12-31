@@ -1,4 +1,4 @@
-{%- set icons_url = url_for('static', path='img/icons.svg').path -%}
+{%- set icons_url = url_for('static', path='img/icons.svg').path ~ '?v=' ~ version -%}
 {%- macro icon(name, cls="icon") -%}
 <svg class="{{ cls }}" aria-hidden="true" focusable="false"><use href="{{ icons_url }}#i-{{ name }}"></use></svg>
 {%- endmacro -%}
@@ -11,9 +11,9 @@
   <meta name="theme-color" content="#173d35">
   <title>Loriva Assist · {{ app_title }}</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', path='img/logo.png').path }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/style.css').path }}">
-  <script src="{{ url_for('static', path='js/app.js').path }}" defer></script>
-  <script src="{{ url_for('static', path='js/operations.js').path }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', path='css/style.css').path }}?v={{ version }}">
+  <script src="{{ url_for('static', path='js/app.js').path }}?v={{ version }}" defer></script>
+  <script src="{{ url_for('static', path='js/operations.js').path }}?v={{ version }}" defer></script>
 </head>
 <body data-max-upload-mb="{{ max_upload_mb }}" data-icons="{{ icons_url }}">
   <a class="skip-link" href="#question">Skip to question</a>

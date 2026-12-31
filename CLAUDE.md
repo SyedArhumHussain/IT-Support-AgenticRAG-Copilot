@@ -38,7 +38,7 @@ Add dependencies with `uv add` (or `uv add --dev`), never by hand-pinning versio
 - **Ingestion IDs** are `{doc_id}#{chunk_index}`; `doc_id` derives from the normalised file name (`services/ingestion.make_doc_id`). Re-upload = upsert new, then list by prefix and delete leftovers. Never delete a Pinecone index.
 - **Errors** always use `{"error", "message", "request_id"}`; never return exception text. `/api/ingest` admin-key and Content-Length checks run in the `request_context` middleware before the body is read.
 - **One web process.** The rate limiters keep their state in memory, so the Docker image runs uvicorn with `--workers 1`. Agent workers can be scaled separately.
-- **Static links are path-only.** In `index.html` use `url_for('static', path=...).path`; the full URL comes out as `http://` behind an HTTPS proxy and the CSS and JS fail to load.
+- **Static links are path-only.** In `index.html` use `url_for('static', path=...).path`; the full URL comes out as `http://` behind an HTTPS proxy and the CSS and JS fail to load. CSS, JS and icon links also carry `?v={{ version }}` (a content hash), so browsers never run old files after a deploy; add new files to `main.asset_version`.
 
 ## Website accounts (cross-file)
 

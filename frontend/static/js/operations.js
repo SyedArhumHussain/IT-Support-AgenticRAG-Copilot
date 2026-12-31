@@ -96,17 +96,19 @@
   $("sign-out").addEventListener("click", signOut);
 
   async function welcome() {
+    let known = false; // whether the server said if an account is needed
     try {
       const [options, status] = await Promise.all([api("GET", "/api/ticket-options"), api("GET", "/api/account")]);
       loginOff = !options.tracking;
       setAccount(status);
+      known = true;
       if (!loginOff && !accountsOn) await loadSession();
     } catch (error) {
       if (error.status === 503) toast("Sign-in is unavailable", error.message, "error");
     }
     applyAccess();
     askToSignIn();
-    if (!accountsOn && !loginOff && !session && !route() && !hasChosen()) $("role-dialog").showModal();
+    if (known && !accountsOn && !loginOff && !session && !route() && !hasChosen()) $("role-dialog").showModal();
   }
 
   $("role-user").addEventListener("click", () => chooseRole("user"));
@@ -150,6 +152,7 @@
   accountDialog.addEventListener("close", askToSignIn);
   window.addEventListener("hashchange", askToSignIn);
   document.addEventListener("sign-in-required", () => {
+    accountsOn = true; // it may have been turned on after this page was opened
     account = null;
     session = null;
     applyAccess();

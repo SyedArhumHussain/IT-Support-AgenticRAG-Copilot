@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from functools import lru_cache
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
@@ -70,6 +72,15 @@ def _request_id(request: Request) -> str:
     return request_id
 
 
+@lru_cache(maxsize=1)
+def asset_version() -> str:
+    """Changes with the CSS, JS or icons. In their links, so old copies are never reused."""
+    digest = hashlib.sha256()
+    for path in ("css/style.css", "js/app.js", "js/operations.js", "img/icons.svg"):
+        digest.update((config.FRONTEND_DIR / "static" / path).read_bytes())
+    return digest.hexdigest()[:12]
+
+
 def _apply_security_headers(request: Request, response: Response) -> None:
     is_docs = request.url.path == "/docs"
     response.headers["Content-Security-Policy"] = _DOCS_CSP if is_docs else _CSP
@@ -81,6 +92,9 @@ def _apply_security_headers(request: Request, response: Response) -> None:
     response.headers["X-Request-ID"] = _request_id(request)
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    elif request.url.path == "/" or request.url.path.startswith("/static/"):
+        # Browsers may keep a copy but must check it first, so a deploy shows at once.
+        response.headers["Cache-Control"] = "no-cache"
     if config.get_settings().is_production:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
@@ -271,7 +285,11 @@ def create_app() -> FastAPI:
         return templates.TemplateResponse(
             request,
             "index.html",
-            {"app_title": APP_TITLE, "max_upload_mb": settings.MAX_UPLOAD_MB},
+            {
+                "app_title": APP_TITLE,
+                "max_upload_mb": settings.MAX_UPLOAD_MB,
+                "version": asset_version(),
+            },
         )
 
     @app.get("/openapi.json", include_in_schema=False)
