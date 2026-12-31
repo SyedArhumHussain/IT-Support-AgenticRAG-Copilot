@@ -49,15 +49,12 @@
         <ul class="nav-list" data-access="staff" hidden>
           <li><a class="nav-item" href="#ops-overview">{{ icon("grid") }}<span>Overview</span></a></li>
           <li><a class="nav-item" href="#ops-tickets">{{ icon("list") }}<span>All Tickets</span></a></li>
-          <li><a class="nav-item" href="#ops-agent">{{ icon("bolt") }}<span>Operations Agent</span></a></li>
-          <li><a class="nav-item" href="#ops-approvals">{{ icon("shield") }}<span>Pending Approvals</span></a></li>
-          <li><a class="nav-item" href="#ops-executions">{{ icon("history") }}<span>Execution History</span></a></li>
-          <li><a class="nav-item" href="#ops-sla">{{ icon("clock") }}<span>SLA Monitoring</span></a></li>
-          <li><a class="nav-item" href="#ops-activity">{{ icon("activity") }}<span>Activity Logs</span></a></li>
           <li><a class="nav-item" href="#ops-settings">{{ icon("gear") }}<span>Settings</span></a></li>
         </ul>
 
         <ul class="nav-list nav-signout" data-access="signout" hidden>
+          <li id="account-email" class="account-email" hidden></li>
+          <li id="nav-verify" hidden><button type="button" id="verify-email" class="nav-item">{{ icon("check") }}<span>Verify email</span></button></li>
           <li><button type="button" id="sign-out" class="nav-item">{{ icon("logout") }}<span>Sign out</span></button></li>
         </ul>
       </nav>
@@ -319,6 +316,32 @@
         </button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Website accounts: shown until someone signs in, when the server requires it -->
+  <dialog id="account-dialog" class="dialog" aria-labelledby="account-title">
+    <form id="account-form" class="dialog-body" method="post" novalidate>
+      <header class="dialog-header account-header">
+        <img class="account-logo" src="{{ url_for('static', path='img/logo.png').path }}" alt="" width="36" height="36">
+        <h2 id="account-title" class="dialog-title">Sign in to Loriva Assist</h2>
+      </header>
+      <div id="account-name-row" hidden>
+        <label for="account-name" class="field-label">Full name</label>
+        <input id="account-name" name="name" type="text" class="field" maxlength="120" autocomplete="name">
+      </div>
+      <label for="account-address" class="field-label">Work email</label>
+      <input id="account-address" name="email" type="email" class="field" maxlength="254" autocomplete="username" required>
+      <label for="account-password" class="field-label">Password</label>
+      <input id="account-password" name="password" type="password" class="field" maxlength="128"
+             autocomplete="current-password" aria-describedby="account-hint" required>
+      <p id="account-hint" class="dialog-text" hidden>At least 12 characters.</p>
+      <p id="account-problem" class="alert alert-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="account-switch" class="button button-ghost">Create an account</button>
+        <button type="submit" id="account-submit" class="button button-primary">Sign in</button>
+      </div>
+      <p class="account-staff"><a class="ops-link" href="#ops-overview">IT staff: use a staff password</a></p>
+    </form>
   </dialog>
   <dialog id="ops-dialog" class="dialog" aria-labelledby="ops-dialog-title"></dialog>
   <dialog id="my-tickets-dialog" class="dialog dialog-wide" aria-labelledby="my-tickets-title"></dialog>

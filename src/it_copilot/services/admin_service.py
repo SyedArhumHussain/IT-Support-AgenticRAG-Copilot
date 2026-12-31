@@ -41,6 +41,10 @@ def authenticate(session: Session, email: str, password: str) -> AdminUser | Non
     return user if user and valid and user.is_active else None
 
 
+def active_user(session: Session, email: str) -> AdminUser | None:
+    return session.scalar(select(AdminUser).where(AdminUser.email == email, AdminUser.is_active))
+
+
 def open_session(session: Session, user: AdminUser) -> str:
     token = security.new_token()
     now = utcnow()

@@ -1,8 +1,8 @@
 import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({
-  // Declare your Neon services here
-  auth: false,
+  // Neon Auth (managed Better Auth): website accounts. Called by api/auth_routes.py.
+  auth: true,
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {

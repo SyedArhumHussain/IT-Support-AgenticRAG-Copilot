@@ -394,6 +394,7 @@
       });
       loading.remove();
       if (!response.ok) {
+        if (response.status === 401) document.dispatchEvent(new CustomEvent("sign-in-required"));
         showError(await readError(response));
         return;
       }
@@ -638,6 +639,10 @@
         toast("Ticket submitted", "Your ticket number is " + (body.ticket_number || "#" + body.ticket_id) + ".", "success");
         document.dispatchEvent(new CustomEvent("ticket-created", { detail: body }));
       } else {
+        if (response.status === 401) {
+          ticketDialog.close(); // what was typed stays in the form
+          document.dispatchEvent(new CustomEvent("sign-in-required"));
+        }
         setTicketStatus(typeof body.message === "string" ? body.message : "Could not submit the ticket (HTTP " + response.status + ").", "error");
       }
     } catch (_) {

@@ -12,11 +12,6 @@
   const PAGES = {
     overview: ["Overview", renderOverview],
     tickets: ["All Tickets", renderTickets],
-    agent: ["Operations Agent", renderAgent],
-    approvals: ["Pending Approvals", renderApprovals],
-    executions: ["Execution History", renderExecutions],
-    sla: ["SLA Monitoring", renderSla],
-    activity: ["Activity Logs", renderActivity],
     settings: ["Settings", renderSettings],
   };
   const PRIORITY = { P1: "P1 – Critical", P2: "P2 – High", P3: "P3 – Medium", P4: "P4 – Low" };
@@ -48,21 +43,24 @@
   let shownAddress = "";
   const pageCache = new Map(); // address -> the elements last shown there
   let ticketQuery = { page: 1, sort: "created_at", order: "desc" };
-  const pages = { agent: 1, executions: 1, sla: 1, activity: 1 };
-  const filters = { executions: "", sla: "" };
 
   // ------------------------------------------------------------ who sees what
   // Only hides menus. The server checks every admin request itself.
 
   const ROLE_KEY = "loriva.role";
   let loginOff = false; // no database: there are no accounts to sign in with
+  let accountsOn = false; // the server requires a website account (Neon Auth)
+  let account = null; // { email, name, email_verified }
 
   function applyAccess() {
     const allowed = {
       staff: Boolean(session),
       kb: loginOff || can("administer"),
-      signout: !loginOff && (Boolean(session) || hasChosen()),
+      signout: Boolean(session || account) || (!loginOff && !accountsOn && hasChosen()),
     };
+    $("account-email").textContent = account ? account.email : "";
+    $("account-email").hidden = !account;
+    $("nav-verify").hidden = !account || account.email_verified;
     for (const node of document.querySelectorAll("[data-access]")) node.hidden = !allowed[node.dataset.access];
   }
 
@@ -77,12 +75,12 @@
     try { return Boolean(window.sessionStorage.getItem(ROLE_KEY)); } catch (_) { return false; }
   }
 
-  // For staff this ends the session on the server. Users have no account, so it only goes back
-  // to the first question. Reloading clears the chat and anything typed on the page.
+  // Ends the sessions on the server. Without website accounts, users only go back to the first
+  // question. Reloading clears the chat and anything typed on the page.
   async function signOut() {
-    if (session) {
+    if (session || account) {
       try {
-        await api("POST", "/api/auth/logout");
+        await api("POST", accountsOn ? "/api/account/logout" : "/api/auth/logout");
       } catch (error) {
         if (error.status !== 401) {
           toast("You are still signed in", error.message, "error");
@@ -99,15 +97,126 @@
 
   async function welcome() {
     try {
-      loginOff = !(await api("GET", "/api/ticket-options")).tracking;
-      if (!loginOff) await loadSession();
-    } catch (_) { /* not signed in, or the server is unreachable */ }
+      const [options, status] = await Promise.all([api("GET", "/api/ticket-options"), api("GET", "/api/account")]);
+      loginOff = !options.tracking;
+      setAccount(status);
+      if (!loginOff && !accountsOn) await loadSession();
+    } catch (error) {
+      if (error.status === 503) toast("Sign-in is unavailable", error.message, "error");
+    }
     applyAccess();
-    if (!loginOff && !session && !route() && !hasChosen()) $("role-dialog").showModal();
+    askToSignIn();
+    if (!accountsOn && !loginOff && !session && !route() && !hasChosen()) $("role-dialog").showModal();
   }
 
   $("role-user").addEventListener("click", () => chooseRole("user"));
   $("role-admin").addEventListener("click", () => chooseRole("admin"));
+
+  // ------------------------------------------------------------ website account
+
+  const accountDialog = $("account-dialog");
+  let creating = false;
+
+  function setAccount(status) {
+    accountsOn = status.required;
+    account = status.account;
+    if (status.staff) session = status.staff;
+    const email = $("ticket-email"); // the server uses the account's address in any case
+    email.defaultValue = account ? account.email : "";
+    email.value = email.defaultValue;
+    email.readOnly = Boolean(account);
+  }
+
+  // Only covers the page. The server refuses every request without an account. The dashboard
+  // addresses have their own sign-in card, for staff passwords.
+  function askToSignIn() {
+    const needed = accountsOn && !account && !session && !route();
+    if (needed && !accountDialog.open) accountDialog.showModal();
+    if (!needed && accountDialog.open) accountDialog.close();
+  }
+
+  function setCreating(value) {
+    creating = value;
+    $("account-title").textContent = creating ? "Create your account" : "Sign in to Loriva Assist";
+    $("account-name-row").hidden = !creating;
+    $("account-hint").hidden = !creating;
+    $("account-password").autocomplete = creating ? "new-password" : "current-password";
+    $("account-submit").textContent = creating ? "Create account" : "Sign in";
+    $("account-switch").textContent = creating ? "I have an account" : "Create an account";
+    $("account-problem").hidden = true;
+  }
+
+  accountDialog.addEventListener("cancel", (event) => event.preventDefault());
+  accountDialog.addEventListener("close", askToSignIn);
+  window.addEventListener("hashchange", askToSignIn);
+  document.addEventListener("sign-in-required", () => {
+    account = null;
+    session = null;
+    applyAccess();
+    askToSignIn();
+  });
+  $("account-switch").addEventListener("click", () => {
+    setCreating(!creating);
+    $(creating ? "account-name" : "account-address").focus();
+  });
+
+  $("account-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const problem = $("account-problem");
+    const submit = $("account-submit");
+    const password = $("account-password");
+    const body = { email: $("account-address").value.trim(), password: password.value };
+    if (creating) body.name = $("account-name").value.trim();
+    problem.hidden = true;
+    const missing = creating && !body.name ? "Enter your name."
+      : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email) ? "Enter a valid email address."
+        : creating && body.password.length < 12 ? "Use a password of at least 12 characters."
+          : !body.password ? "Enter your password." : "";
+    if (missing) {
+      problem.textContent = missing;
+      problem.hidden = false;
+      return;
+    }
+    submit.disabled = true;
+    try {
+      const status = await api("POST", creating ? "/api/account/signup" : "/api/account/login", body);
+      password.value = "";
+      setAccount(status);
+      applyAccess();
+      askToSignIn();
+      toast("Signed in", account.email, "success");
+      if (session) window.location.hash = "ops-overview";
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+      password.focus();
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  $("verify-email").addEventListener("click", async (event) => {
+    const opener = event.currentTarget;
+    opener.disabled = true;
+    try {
+      await api("POST", "/api/account/verification-code");
+    } catch (error) {
+      toast("No code was sent", error.message, "error");
+      return;
+    } finally {
+      opener.disabled = false;
+    }
+    const code = field("account-code", "Code", "text", { inputMode: "numeric", autocomplete: "one-time-code", maxLength: 10 });
+    openDialog({
+      title: "Verify your email", confirm: "Verify", body: code.wrap,
+      text: "Enter the code sent to " + account.email + ". IT staff get their dashboard after this step.",
+      onConfirm: async () => {
+        setAccount(await api("POST", "/api/account/verify", { code: code.input.value.trim() }));
+        applyAccess();
+        return "Email verified";
+      },
+    });
+  });
 
   // ------------------------------------------------------------ helpers
 
@@ -923,84 +1032,6 @@
   }
 
   // ------------------------------------------------------------ other pages
-
-  const pageFor = (name) => (page) => { pages[name] = page; show(); };
-
-  async function renderAgent() {
-    const data = await api("GET", "/api/admin/runs?page_size=10&page=" + pages.agent);
-    if (!data.items.length) return [card("Workflows", "", empty("The agent has not worked on any ticket yet."))];
-    const cards = data.items.map((run) => {
-      const node = card(run.ticket_title, run.ticket_number + " · " + words(run.workflow_status) + " · started " + date(run.started_at), stages(run, run.ticket_status), runNotes(run));
-      node.querySelector(".card-header").append(button("Open", "button-ghost", () => { window.location.hash = "ops-ticket-" + run.ticket_id; }));
-      return node;
-    });
-    return [...cards, pager(data, pageFor("agent"))];
-  }
-
-  async function renderApprovals() {
-    const items = await api("GET", "/api/admin/approvals");
-    if (!items.length) return [card("Pending approvals", "", empty("Nothing is waiting for approval."))];
-    return [card("Pending approvals", "Oldest first", table("Pending approvals", [
-      ["Ticket", (p) => ticketLink(p.ticket_id, p.ticket_number)],
-      ["Issue", (p) => el("span", "clip", p.ticket_title)],
-      ["Proposed action", (p) => words(p.action_type)],
-      ["Risk", (p) => badge(p.risk_level)],
-      ["Expected impact", (p) => el("span", "wrap-cell", p.impact)],
-      ["Proposed", (p) => date(p.created_at)],
-      ["Status", (p) => badge(p.approval_status)],
-      ["Actions", (p) => {
-        const bar = el("div", "button-row");
-        bar.append(button("View", "button-ghost", () => { window.location.hash = "ops-ticket-" + p.ticket_id; }));
-        if (can(p.required_permission)) {
-          bar.append(
-            button("Approve", "button-primary", () => decide(p.ticket_id, p, "approve")),
-            button("Reject", "button-ghost", () => decide(p.ticket_id, p, "reject")),
-            button("Investigate more", "button-ghost", () => decide(p.ticket_id, p, "changes")),
-          );
-        }
-        return bar;
-      }],
-    ], items))];
-  }
-
-  async function renderExecutions() {
-    const data = await api("GET", "/api/admin/executions?page=" + pages.executions + (filters.executions ? "&status=" + filters.executions : ""));
-    const bar = el("div", "filters");
-    bar.append(select("Execution status", [["", "All results"], ...["succeeded", "failed", "uncertain", "dispatching"].map((s) => [s, words(s)])], filters.executions, (value) => { filters.executions = value; pages.executions = 1; show(); }));
-    return [card("Execution history", "“Uncertain” means the target system could not confirm the action, so a person must check it.", bar,
-      data.items.length ? table("Executions", [
-        ["Ticket", (e) => ticketLink(e.ticket_id, e.ticket_number)],
-        ["Action", (e) => words(e.action_type)],
-        ["Status", (e) => badge(e.execution_status)],
-        ["Started", (e) => date(e.started_at)],
-        ["Finished", (e) => date(e.completed_at)],
-        ["Result", (e) => el("span", "wrap-cell", e.error_message || (e.result_json ? JSON.stringify(e.result_json) : "–"))],
-        ["Check", (e) => e.verification_status ? badge(e.verification_status) : "–"],
-        ["Retries and recovery", (e) => e.history.map((h) => words(h.event)).join(" → ")],
-      ], data.items) : empty("No actions to show."), pager(data, pageFor("executions")))];
-  }
-
-  async function renderSla() {
-    const data = await api("GET", "/api/admin/sla?page=" + pages.sla + (filters.sla ? "&sla_status=" + filters.sla : ""));
-    const bar = el("div", "filters");
-    bar.append(select("SLA status", [["", "Any SLA status"], ...["breached", "at_risk", "on_track", "paused"].map((s) => [s, words(s)])], filters.sla, (value) => { filters.sla = value; pages.sla = 1; show(); }));
-    return [card("Open tickets by deadline", "Most urgent first", bar, data.items.length ? table("SLA", [
-      ["Ticket", (t) => ticketLink(t.id, t.ticket_number)],
-      ["Issue", (t) => el("span", "clip", t.title)],
-      ["Priority", (t) => t.priority],
-      ["SLA", (t) => badge(t.sla.status)],
-      ["Deadline", (t) => date(t.sla.deadline)],
-      ["Remaining", (t) => t.sla.remaining_seconds < 0 ? duration(t.sla.remaining_seconds) + " over" : duration(t.sla.remaining_seconds)],
-      ["Elapsed", (t) => duration(t.sla.elapsed_seconds)],
-      ["Paused", (t) => duration(t.sla.paused_seconds)],
-      ["Status", (t) => badge(t.status)],
-    ], data.items) : empty("No open tickets to show."), pager(data, pageFor("sla")))];
-  }
-
-  async function renderActivity() {
-    const data = await api("GET", "/api/admin/activity?page=" + pages.activity);
-    return [card("Activity", "Newest first", activityList(data.items), pager(data, pageFor("activity")))];
-  }
 
   function newUserDialog() {
     const name = field("ops-user-name", "Name", "text", { maxLength: 120, autocomplete: "off" });

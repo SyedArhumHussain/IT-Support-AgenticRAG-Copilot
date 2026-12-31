@@ -22,6 +22,7 @@ from pinecone.errors import NotFoundError
 from sqlalchemy import select, update
 from sqlalchemy import text as sql_text
 
+from it_copilot.api import auth_routes
 from it_copilot.core import config, database
 from it_copilot.operations import models, observability, worker
 from it_copilot.operations import nodes as ops_nodes
@@ -77,12 +78,14 @@ _CACHED_FACTORIES = (
     nodes.get_tavily_client,
     audit.get_audit_log,
     observability.get_langfuse,
+    auth_routes.get_auth_client,
 )
 
 
 def _clear_caches() -> None:
     for cached in _CACHED_FACTORIES:
         cached.cache_clear()
+    auth_routes._account_cache.clear()
 
 
 @pytest.fixture

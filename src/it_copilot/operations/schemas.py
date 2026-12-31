@@ -36,6 +36,16 @@ class LoginIn(BaseModel):
     password: Annotated[str, StringConstraints(min_length=1, max_length=256)]
 
 
+class SignUpIn(BaseModel):
+    email: Email
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    password: Annotated[str, StringConstraints(min_length=12, max_length=128)]
+
+
+class CodeIn(BaseModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{4,10}$")]
+
+
 class TicketPatch(BaseModel):
     """Only the fields that are sent are changed."""
 
@@ -120,6 +130,18 @@ class SessionOut(BaseModel):
     user: UserOut
     permissions: list[str]
     csrf_token: str
+
+
+class WebsiteAccount(BaseModel):
+    email: str
+    name: str
+    email_verified: bool
+
+
+class AccountOut(BaseModel):
+    required: bool
+    account: WebsiteAccount | None = None
+    staff: SessionOut | None = None  # only for a verified email that belongs to active staff
 
 
 class SlaOut(BaseModel):

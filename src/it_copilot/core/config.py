@@ -24,6 +24,7 @@ EMBEDDING_TIMEOUT_S = 15.0
 EMBEDDING_MAX_RETRIES = 2
 TAVILY_TIMEOUT_S = 10.0
 TAVILY_RETRIES = 1
+NEON_AUTH_TIMEOUT_S = 10.0
 # The Pinecone SDK retries on its own, so we add no retries for it.
 PINECONE_QUERY_TIMEOUT_S = 3.0
 PINECONE_WRITE_TIMEOUT_S = 10.0  # upsert, list, delete
@@ -75,6 +76,9 @@ class Settings(BaseSettings):
     CHAT_RATE_LIMIT_PER_MINUTE: int = Field(default=20, ge=1)
     AUDIT_RETENTION_DAYS: int = Field(default=30, ge=1)
     LOG_LEVEL: str = "INFO"
+
+    # Neon Auth (managed Better Auth). When set, the website needs an account.
+    NEON_AUTH_BASE_URL: str = ""
 
     # --- IT operations (tickets, agent, dashboard). Off until DATABASE_URL is set.
     DATABASE_URL: SecretStr | None = None

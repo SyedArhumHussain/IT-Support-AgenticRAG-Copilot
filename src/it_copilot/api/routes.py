@@ -190,6 +190,16 @@ def enforce_chat_rate_limit(request: Request) -> None:
         )
 
 
+# ---------------------------------------------------------------- website accounts
+
+
+def require_account(request: Request) -> str | None:
+    """Signed in to the website, if accounts are on. Returns the account's email."""
+    from it_copilot.api import auth_routes  # it imports this module
+
+    return auth_routes.require_account(request)
+
+
 # ---------------------------------------------------------------- admin checks
 
 
@@ -254,6 +264,7 @@ def chat(
     payload: ChatRequest,
     request: Request,
     _: None = Depends(enforce_chat_rate_limit),
+    __: str | None = Depends(require_account),
 ) -> ChatResponse:
     request_id: str = request.state.request_id
     started = time.perf_counter()
@@ -311,8 +322,11 @@ def create_ticket(
     payload: TicketRequest,
     request: Request,
     _: None = Depends(enforce_chat_rate_limit),
+    account_email: str | None = Depends(require_account),
 ) -> TicketResponse:
     request_id: str = request.state.request_id
+    if account_email:  # who is signed in, not what the form says
+        payload.email = account_email
     if database.is_configured():
         return TicketResponse(
             request_id=request_id, **_create_operations_ticket(payload, request_id)

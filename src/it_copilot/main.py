@@ -128,6 +128,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             log.warning("%s is not set; features that need it will return an error", name)
     if not secret_value(settings.ADMIN_API_KEY):
         log.warning("ADMIN_API_KEY is not set; /api/ingest is disabled")
+    if not settings.NEON_AUTH_BASE_URL:
+        log.warning("NEON_AUTH_BASE_URL is not set; anyone can use the website without an account")
     app.state.login_limiters = auth_routes.new_limiters()
     app.state.ticket_limiter = SlidingWindowRateLimiter(settings.TICKET_RATE_LIMIT_PER_MINUTE)
     worker = None
@@ -254,6 +256,7 @@ def create_app() -> FastAPI:
     for api_router in (
         router,
         auth_routes.router,
+        auth_routes.account_router,
         operations_routes.router,
         operations_routes.options_router,
         admin_routes.router,
